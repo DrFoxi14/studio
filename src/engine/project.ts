@@ -1,15 +1,26 @@
 import { DEFAULT_CONFIG, DEFAULT_LAYERS, DEFAULT_BPM } from "../types";
-import type { MotionLayer, SceneConfig } from "../types";
+import type { MotionLayer, SceneConfig, StudioScene } from "../types";
 
 const PROJECT_FORMAT = "studio-motion-project";
-const PROJECT_VERSION = 2;
+const PROJECT_VERSION = 3;
 const MAX_EMBEDDED_MEDIA_BYTES = 25 * 1024 * 1024;
 const MAX_PROJECT_FILE_BYTES = 40 * 1024 * 1024;
+const MAX_SCENES = 32;
 
 interface SerializedMedia {
   name: string;
   type: string;
   dataUrl: string;
+}
+
+interface SerializedScene {
+  id: string;
+  name: string;
+  config: Partial<SceneConfig>;
+  layers?: MotionLayer[];
+  bpm?: number;
+  beatSync?: boolean;
+  backgroundMedia?: SerializedMedia;
 }
 
 interface SerializedProject {
@@ -21,6 +32,16 @@ interface SerializedProject {
   bpm?: number;
   beatSync?: boolean;
   backgroundMedia?: SerializedMedia;
+  scenes?: SerializedScene[];
+  activeSceneId?: string;
+}
+
+export interface ProjectSceneInput extends StudioScene {
+  backgroundFile?: File | null;
+}
+
+export interface LoadedScene extends StudioScene {
+  backgroundFile: File | null;
 }
 
 export interface LoadedProject {
@@ -30,6 +51,8 @@ export interface LoadedProject {
   beatSync: boolean;
   backgroundFile: File | null;
   mediaWasIncluded: boolean;
+  scenes: LoadedScene[];
+  activeSceneId: string;
 }
 
 function finiteNumber(value: unknown, fallback: number): number {
@@ -208,36 +231,103 @@ function decodeEmbeddedMedia(media: SerializedMedia): File {
   return new File([bytes], name || "background-media", { type });
 }
 
+function normalizeSerializedScene(value: unknown, index: number, usedIds: Set<string>): LoadedScene {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("O scenă din proiect nu este validă.");
+  const scene = value as Partial<SerializedScene>;
+  const id = boundedText(scene.id, "scene-" + (index + 1), 80);
+  if (!id || usedIds.has(id)) throw new Error("Proiectul conține ID-uri de scenă lipsă sau duplicate.");
+  usedIds.add(id);
+
+  const config = normalizeConfig(scene.config ?? {});
+  const layers = normalizeLayers(scene.layers, config.durationSeconds);
+  const backgroundFile = scene.backgroundMedia ? decodeEmbeddedMedia(scene.backgroundMedia) : null;
+  return {
+    id,
+    name: boundedText(scene.name, "Scene " + (index + 1), 60) || "Scene " + (index + 1),
+    config,
+    layers,
+    bpm: Math.round(boundedNumber(scene.bpm, 40, 220, DEFAULT_BPM)),
+    beatSync: scene.beatSync === true,
+    backgroundFile
+  };
+}
+
 export async function createProjectBlob(
   config: SceneConfig,
   backgroundFile: File | null,
   layers: MotionLayer[] = DEFAULT_LAYERS,
   bpm = DEFAULT_BPM,
-  beatSync = false
-): Promise<{ blob: Blob; mediaIncluded: boolean }> {
+  beatSync = false,
+  scenes?: ProjectSceneInput[],
+  activeSceneId?: string
+): Promise<{ blob: Blob; mediaIncluded: boolean; mediaOmittedCount: number }> {
   const project: SerializedProject = {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    version: scenes?.length ? PROJECT_VERSION : 2,
     savedAt: new Date().toISOString(),
     config,
     layers,
-    bpm: boundedNumber(bpm, 40, 220, DEFAULT_BPM),
+    bpm: Math.round(boundedNumber(bpm, 40, 220, DEFAULT_BPM)),
     beatSync
   };
-  let mediaIncluded = false;
+  let mediaIncludedCount = 0;
+  let mediaOmittedCount = 0;
 
-  if (backgroundFile && backgroundFile.size <= MAX_EMBEDDED_MEDIA_BYTES) {
-    project.backgroundMedia = {
-      name: backgroundFile.name,
-      type: backgroundFile.type,
-      dataUrl: await readAsDataUrl(backgroundFile)
-    };
-    mediaIncluded = true;
+  if (scenes?.length) {
+    if (scenes.length > MAX_SCENES) throw new Error("Un proiect poate avea maximum 32 de scene.");
+    const ids = new Set<string>();
+    let mediaBudget = MAX_EMBEDDED_MEDIA_BYTES;
+    const serializedScenes: SerializedScene[] = [];
+
+    for (const scene of scenes) {
+      if (!scene.id || ids.has(scene.id)) throw new Error("ID-urile scenelor trebuie să fie unice.");
+      ids.add(scene.id);
+      const serialized: SerializedScene = {
+        id: scene.id,
+        name: boundedText(scene.name, "Scene", 60),
+        config: scene.config,
+        layers: scene.layers,
+        bpm: Math.round(boundedNumber(scene.bpm, 40, 220, DEFAULT_BPM)),
+        beatSync: scene.beatSync
+      };
+      if (scene.backgroundFile) {
+        if (scene.backgroundFile.size <= mediaBudget) {
+          serialized.backgroundMedia = {
+            name: scene.backgroundFile.name,
+            type: scene.backgroundFile.type,
+            dataUrl: await readAsDataUrl(scene.backgroundFile)
+          };
+          mediaBudget -= scene.backgroundFile.size;
+          mediaIncludedCount += 1;
+        } else {
+          mediaOmittedCount += 1;
+        }
+      }
+      serializedScenes.push(serialized);
+    }
+
+    project.scenes = serializedScenes;
+    project.activeSceneId = ids.has(activeSceneId ?? "") ? activeSceneId : scenes[0].id;
+  } else if (backgroundFile) {
+    if (backgroundFile.size <= MAX_EMBEDDED_MEDIA_BYTES) {
+      project.backgroundMedia = {
+        name: backgroundFile.name,
+        type: backgroundFile.type,
+        dataUrl: await readAsDataUrl(backgroundFile)
+      };
+      mediaIncludedCount = 1;
+    } else {
+      mediaOmittedCount = 1;
+    }
   }
 
+  const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+  if (blob.size > MAX_PROJECT_FILE_BYTES) throw new Error("Proiectul rezultat depășește limita de 40 MB. Elimină sau micșorează fundalurile.");
+  const mediaTotal = scenes?.length ? scenes.filter((scene) => scene.backgroundFile).length : (backgroundFile ? 1 : 0);
   return {
-    blob: new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }),
-    mediaIncluded
+    blob,
+    mediaIncluded: mediaTotal > 0 && mediaOmittedCount === 0,
+    mediaOmittedCount
   };
 }
 
@@ -253,21 +343,54 @@ export async function readProjectFile(file: File): Promise<LoadedProject> {
     throw new Error("Fișierul nu conține un proiect JSON valid.");
   }
 
-  if (!parsed || parsed.format !== PROJECT_FORMAT || ![1, PROJECT_VERSION].includes(parsed.version) || !parsed.config) {
+  if (!parsed || parsed.format !== PROJECT_FORMAT || ![1, 2, PROJECT_VERSION].includes(parsed.version) || !parsed.config) {
     throw new Error("Format de proiect Studio necunoscut sau incompatibil.");
+  }
+
+  if (parsed.version === PROJECT_VERSION) {
+    if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0 || parsed.scenes.length > MAX_SCENES) {
+      throw new Error("Colecția de scene din proiect este invalidă sau depășește limita de 32.");
+    }
+    const usedIds = new Set<string>();
+    const scenes = parsed.scenes.map((scene, index) => normalizeSerializedScene(scene, index, usedIds));
+    const activeSceneId = scenes.some((scene) => scene.id === parsed.activeSceneId)
+      ? parsed.activeSceneId as string
+      : scenes[0].id;
+    const active = scenes.find((scene) => scene.id === activeSceneId)!;
+    return {
+      config: active.config,
+      layers: active.layers,
+      bpm: active.bpm,
+      beatSync: active.beatSync,
+      backgroundFile: active.backgroundFile,
+      mediaWasIncluded: scenes.some((scene) => Boolean(scene.backgroundFile)),
+      scenes,
+      activeSceneId
+    };
   }
 
   const config = normalizeConfig(parsed.config);
   const layers = normalizeLayers(parsed.layers, config.durationSeconds);
-  let backgroundFile: File | null = null;
-  if (parsed.backgroundMedia) backgroundFile = decodeEmbeddedMedia(parsed.backgroundMedia);
-
-  return {
+  const backgroundFile = parsed.backgroundMedia ? decodeEmbeddedMedia(parsed.backgroundMedia) : null;
+  const sceneId = "scene-1";
+  const legacyScene: LoadedScene = {
+    id: sceneId,
+    name: config.title.trim().slice(0, 60) || "Scene 1",
     config,
     layers,
     bpm: Math.round(boundedNumber(parsed.bpm, 40, 220, DEFAULT_BPM)),
     beatSync: parsed.beatSync === true,
+    backgroundFile
+  };
+
+  return {
+    config,
+    layers,
+    bpm: legacyScene.bpm,
+    beatSync: legacyScene.beatSync,
     backgroundFile,
-    mediaWasIncluded: Boolean(backgroundFile)
+    mediaWasIncluded: Boolean(backgroundFile),
+    scenes: [legacyScene],
+    activeSceneId: sceneId
   };
 }

@@ -61,6 +61,15 @@ export interface SceneConfig {
   motionPreset: MotionPreset;
 }
 
+export interface StudioScene {
+  id: string;
+  name: string;
+  config: SceneConfig;
+  layers: MotionLayer[];
+  bpm: number;
+  beatSync: boolean;
+}
+
 export interface ThemePalette {
   id: ThemeId;
   name: string;

@@ -47,6 +47,11 @@
 
 ## v0.5 — Service workflow
 
+- [x] Ordered service rundown with multiple editable scenes per project
+- [x] Add, duplicate, rename, reorder and delete scenes
+- [x] Version 3 project format with v1/v2 migration and per-scene media embedding
+- [x] Per-scene settings, layer stacks, BPM and beat-sync state
+- [ ] Export the full rundown as one continuous video
 - [ ] Song setlists and reusable scene collections
 - [ ] Scripture templates with editable reference and body
 - [ ] Lower-third variants for speakers, guests and announcements

@@ -141,4 +141,85 @@ describe("Studio project files", () => {
       .rejects.toThrow("Fișierul media încorporat este gol");
   });
 
+
+  it("round-trips an ordered multi-scene project and restores the active scene", async () => {
+    const scenes = [
+      {
+        id: "scene-countdown",
+        name: "Countdown",
+        config: { ...DEFAULT_CONFIG, title: "BINE AȚI VENIT", type: "countdown" as const },
+        layers: DEFAULT_LAYERS,
+        bpm: 72,
+        beatSync: false,
+        backgroundFile: null
+      },
+      {
+        id: "scene-worship",
+        name: "Worship",
+        config: { ...DEFAULT_CONFIG, title: "ÎN PREZENȚA TA", type: "worship" as const, theme: "ocean" as const },
+        layers: DEFAULT_LAYERS,
+        bpm: 98,
+        beatSync: true,
+        backgroundFile: null
+      }
+    ];
+    const saved = await createProjectBlob(scenes[1].config, null, scenes[1].layers, scenes[1].bpm, scenes[1].beatSync, scenes, "scene-worship");
+    const loaded = await readProjectFile(new File([saved.blob], "service-rundown.json", { type: "application/json" }));
+
+    expect(loaded.scenes.map((scene) => scene.id)).toEqual(["scene-countdown", "scene-worship"]);
+    expect(loaded.scenes.map((scene) => scene.name)).toEqual(["Countdown", "Worship"]);
+    expect(loaded.activeSceneId).toBe("scene-worship");
+    expect(loaded.config.title).toBe("ÎN PREZENȚA TA");
+    expect(loaded.bpm).toBe(98);
+    expect(loaded.beatSync).toBe(true);
+  });
+
+  it("embeds scene backgrounds within a shared media budget", async () => {
+    const image = new File([new Uint8Array([137, 80, 78, 71])], "worship.png", { type: "image/png" });
+    const scene = {
+      id: "scene-worship",
+      name: "Worship",
+      config: DEFAULT_CONFIG,
+      layers: DEFAULT_LAYERS,
+      bpm: DEFAULT_BPM,
+      beatSync: false,
+      backgroundFile: image
+    };
+    const saved = await createProjectBlob(DEFAULT_CONFIG, null, DEFAULT_LAYERS, DEFAULT_BPM, false, [scene], "scene-worship");
+    const loaded = await readProjectFile(new File([saved.blob], "scene-background.json", { type: "application/json" }));
+
+    expect(saved.mediaIncluded).toBe(true);
+    expect(saved.mediaOmittedCount).toBe(0);
+    expect(loaded.scenes[0].backgroundFile?.name).toBe("worship.png");
+  });
+
+  it("rejects duplicate scene IDs in a collection", async () => {
+    const scene = {
+      id: "same",
+      name: "Scene",
+      config: DEFAULT_CONFIG,
+      layers: DEFAULT_LAYERS,
+      bpm: DEFAULT_BPM,
+      beatSync: false,
+      backgroundFile: null
+    };
+    await expect(createProjectBlob(DEFAULT_CONFIG, null, DEFAULT_LAYERS, DEFAULT_BPM, false, [scene, scene], "same"))
+      .rejects.toThrow("ID-urile scenelor trebuie să fie unice");
+  });
+
+  it("falls back to the first scene when the saved active ID is unknown", async () => {
+    const scene = {
+      id: "first",
+      name: "First",
+      config: DEFAULT_CONFIG,
+      layers: DEFAULT_LAYERS,
+      bpm: DEFAULT_BPM,
+      beatSync: false,
+      backgroundFile: null
+    };
+    const saved = await createProjectBlob(DEFAULT_CONFIG, null, DEFAULT_LAYERS, DEFAULT_BPM, false, [scene], "missing");
+    const loaded = await readProjectFile(new File([saved.blob], "fallback-active.json", { type: "application/json" }));
+    expect(loaded.activeSceneId).toBe("first");
+  });
+
 });

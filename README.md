@@ -1,4 +1,4 @@
-# STUDIO 0.4.0 — Church Motion Studio
+# STUDIO 0.5.0 — Church Motion Studio
 
 A free, local-first motion graphics editor for church screens, worship backgrounds and livestream graphics.
 
@@ -18,6 +18,7 @@ A free, local-first motion graphics editor for church screens, worship backgroun
 - **Worship presets:** Stillness, Glory, Ocean and Celebration starting points.
 - **Scene-aware layouts:** dedicated countdown, worship/sermon, speaker lower-third and scripture compositions.
 - **Editable layer behavior:** front-to-back layer stack, keyframe-aware transform sliders and custom text color.
+- **Service rundown:** build an ordered collection of up to 32 scenes, each with its own design, layers, tempo and local background.
 
 - **Five scene types:** service countdown, worship visual, sermon title, speaker lower third and scripture slide.
 - **Four visual themes:** Aurora, Ember, Ocean and Monochrome.
@@ -116,7 +117,8 @@ docs/
 ## Project portability and media
 
 - Scene settings are autosaved in this browser on this device.
-- Use **Save** to download a `.studio.json` project and **Open** to restore it.
+- Use **Save** to download a `.studio.json` project and **Open** to restore it. Version 3 projects preserve the full scene rundown; version 1 and 2 projects migrate to a single scene.
+- Select a scene in the **Service rundown** to switch its editing state. Add, duplicate, rename, reorder and delete scenes. Video/PNG export currently exports the selected scene, not the entire rundown.
 - Small background media files (up to 25 MB) are embedded in the project JSON. Larger media files are not embedded; keep the original file beside the project.
 - Imported image/video files stay on the device. Background video audio is muted; use the separate audio track if you need soundtrack audio in the export.
 - The 150 MB media-import limit is intended to keep browser memory use manageable. Browser codecs still determine which video files can be previewed.
