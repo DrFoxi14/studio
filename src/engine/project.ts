@@ -26,14 +26,27 @@ export interface LoadedProject {
 }
 
 function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Nu am putut citi fișierul media."));
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("Fișierul media nu a putut fi transformat pentru proiect."));
-    };
-    reader.readAsDataURL(file);
+  if (typeof FileReader !== "undefined") {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Nu am putut citi fișierul media."));
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Fișierul media nu a putut fi transformat pentru proiect."));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  return file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    const chunks: string[] = [];
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+    }
+    const mimeType = file.type || "application/octet-stream";
+    return "data:" + mimeType + ";base64," + btoa(chunks.join(""));
   });
 }
 
