@@ -678,7 +678,6 @@ function App() {
             </div>
             <div className="layer-list">
               {[...layers].reverse().map((layer, displayIndex) => {
-                const index = layers.length - 1 - displayIndex;
                 const frameCount = layer.tracks.reduce((total, track) => total + track.keyframes.length, 0);
                 return (
                   <div className={"layer-row " + (selectedLayerId === layer.id ? "selected" : "")} key={layer.id}>

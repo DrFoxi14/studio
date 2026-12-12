@@ -12,13 +12,7 @@ export interface LayerTransform {
 
 export function interpolateKeyframes(keyframes: LayerKeyframe[], time: number, fallback: number): number {
   if (keyframes.length === 0) return fallback;
-  const ordered = [...keyframes].sort((a, b) => a.time - b.time);
-  const sorted: LayerKeyframe[] = [];
-  for (const frame of ordered) {
-    const previous = sorted[sorted.length - 1];
-    if (previous && Math.abs(previous.time - frame.time) < 0.001) sorted[sorted.length - 1] = frame;
-    else sorted.push(frame);
-  }
+  const sorted = [...keyframes].sort((a, b) => a.time - b.time);
   if (time <= sorted[0].time) return sorted[0].value;
   if (time >= sorted[sorted.length - 1].time) return sorted[sorted.length - 1].value;
 
@@ -93,7 +87,7 @@ function drawAtmosphere(ctx: CanvasRenderingContext2D, width: number, height: nu
     ctx.restore();
   } else {
     ctx.save();
-    ctx.globalAlpha *= 0.27;
+    ctx.globalAlpha = 0.27;
     ctx.strokeStyle = rgba(theme.accent, 0.19);
     ctx.lineWidth = Math.max(1, width * 0.0008);
     for (let index = 0; index < 6; index += 1) {
@@ -219,9 +213,7 @@ function drawTextLayer(
     }
     y = layer.role === "headline" ? shortSide * 0.045 : shortSide * 0.19;
   } else if (isLowerThird) {
-    y = layer.role === "headline"
-      ? height * (height > width ? 0.31 : 0.255)
-      : height * (height > width ? 0.38 : 0.345);
+    y = layer.role === "headline" ? height * 0.255 : height * 0.345;
   } else if (isScripture) {
     y = layer.role === "eyebrow" ? -shortSide * 0.27
       : layer.role === "headline" ? shortSide * 0.285
