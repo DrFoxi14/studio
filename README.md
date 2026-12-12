@@ -86,7 +86,7 @@ npm run preview
 
 ## Privacy and project data
 
-The application does not send project text, images or audio to a server. Imported project files accept only embedded local media data; external media URLs are rejected. Scene settings are automatically saved in this browser's localStorage on this device and restored on the next visit. Audio files are used only during the current browser session and are not saved in localStorage.
+The application does not send project text, images or audio to a server. Imported project files accept only embedded local media data; external media URLs are rejected. Scene settings and the rundown order are automatically saved in this browser's localStorage on this device and restored on the next visit. Background media binaries are not stored in localStorage; use **Save** to embed them in the project file. Audio files are used only during the current browser session and are not saved in localStorage.
 
 ## Project structure
 
@@ -118,8 +118,9 @@ docs/
 
 - Scene settings are autosaved in this browser on this device.
 - Use **Save** to download a `.studio.json` project and **Open** to restore it. Version 3 projects preserve the full scene rundown; version 1 and 2 projects migrate to a single scene.
-- Select a scene in the **Service rundown** to switch its editing state. Add, duplicate, rename, reorder and delete scenes. Video/PNG export currently exports the selected scene, not the entire rundown.
-- Small background media files (up to 25 MB) are embedded in the project JSON. Larger media files are not embedded; keep the original file beside the project.
+- Select a scene in the **Service rundown** to switch its editing state. Add, duplicate, rename, reorder and delete scenes. Keyboard shortcuts: **Space** plays/pauses, **Esc** stops, **⌘/Ctrl+S** saves, **⌘/Ctrl+O** opens and **⌘/Ctrl+E** exports the selected scene.
+- Video/PNG export currently exports the selected scene, not the entire rundown.
+- Background media is embedded in the project JSON up to a **combined 25 MB raw-file budget across the whole rundown**. Larger files or files beyond that shared budget are not embedded; keep the originals beside the project.
 - Imported image/video files stay on the device. Background video audio is muted; use the separate audio track if you need soundtrack audio in the export.
 - The 150 MB media-import limit is intended to keep browser memory use manageable. Browser codecs still determine which video files can be previewed.
 

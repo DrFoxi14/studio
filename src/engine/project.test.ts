@@ -222,4 +222,26 @@ describe("Studio project files", () => {
     expect(loaded.activeSceneId).toBe("first");
   });
 
+
+  it("rejects empty media files when saving a scene collection", async () => {
+    const emptyFile = new File([], "empty.png", { type: "image/png" });
+    const scene = {
+      id: "scene-empty",
+      name: "Empty background",
+      config: DEFAULT_CONFIG,
+      layers: DEFAULT_LAYERS,
+      bpm: DEFAULT_BPM,
+      beatSync: false,
+      backgroundFile: emptyFile
+    };
+    await expect(createProjectBlob(DEFAULT_CONFIG, null, DEFAULT_LAYERS, DEFAULT_BPM, false, [scene], "scene-empty"))
+      .rejects.toThrow("este un fișier gol");
+  });
+
+  it("rejects empty media files when saving a legacy single-scene project", async () => {
+    const emptyFile = new File([], "empty.png", { type: "image/png" });
+    await expect(createProjectBlob(DEFAULT_CONFIG, emptyFile))
+      .rejects.toThrow("Fișierul media de fundal este gol");
+  });
+
 });

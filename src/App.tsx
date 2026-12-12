@@ -352,6 +352,10 @@ function App() {
       setNotice("Alege o imagine sau un videoclip.");
       return;
     }
+    if (file.size === 0) {
+      setNotice("Fișierul media este gol.");
+      return;
+    }
     if (file.size > 150 * 1024 * 1024) {
       setNotice("Fișierul depășește limita locală de 150 MB pentru fundal.");
       return;
@@ -377,6 +381,7 @@ function App() {
       };
       image.onerror = () => {
         if (loadToken !== backgroundLoadTokenRef.current) return;
+        if (backgroundFilesBySceneRef.current[sceneId] === file) delete backgroundFilesBySceneRef.current[sceneId];
         backgroundMediaRef.current = null;
         setBackgroundFile(null);
         setBackgroundName("");
@@ -404,6 +409,7 @@ function App() {
     };
     video.onerror = () => {
       if (loadToken !== backgroundLoadTokenRef.current) return;
+      if (backgroundFilesBySceneRef.current[sceneId] === file) delete backgroundFilesBySceneRef.current[sceneId];
       backgroundMediaRef.current = null;
       setBackgroundFile(null);
       setBackgroundName("");
@@ -722,6 +728,35 @@ function App() {
     setNotice("Preset " + preset.name + " aplicat. Ajustează BPM-ul după piesă.");
   };
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, button, a, [contenteditable='true']")) return;
+      if (event.repeat) return;
+
+      const key = event.key.toLowerCase();
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && key === "s") {
+        event.preventDefault();
+        void handleSaveProject();
+      } else if (modifier && key === "o") {
+        event.preventDefault();
+        projectInputRef.current?.click();
+      } else if (modifier && key === "e") {
+        event.preventDefault();
+        void handleExport();
+      } else if (!modifier && event.code === "Space" && !exporting) {
+        event.preventDefault();
+        togglePlayback();
+      } else if (key === "escape" && playingRef.current) {
+        resetPlayback();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [config, layers, bpm, beatSync, sceneCollection, activeSceneId, backgroundFile, exporting, audioFile]);
+
   const activeScene = sceneCollection.find((scene) => scene.id === activeSceneId) ?? sceneCollection[0];
   const activeSceneIndex = sceneCollection.findIndex((scene) => scene.id === activeSceneId);
   const ratioClass = config.aspectRatio === "9:16" ? "portrait" : config.aspectRatio === "1:1" ? "square" : "landscape";
@@ -738,16 +773,16 @@ function App() {
         </a>
         <div className="topbar-right">
           <span className="local-indicator"><span className="status-dot" /> LOCAL PROJECT</span>
-          <button className="top-reset" onClick={() => projectInputRef.current?.click()} title="Încarcă proiect JSON">
+          <button className="top-reset" onClick={() => projectInputRef.current?.click()} title="Încarcă proiect JSON (⌘/Ctrl+O)">
             <FolderOpen size={15} /> Open
           </button>
-          <button className="top-reset" onClick={handleSaveProject} title="Salvează proiect JSON">
+          <button className="top-reset" onClick={handleSaveProject} title="Salvează rundown (⌘/Ctrl+S)">
             <Save size={15} /> Save
           </button>
           <button className="top-reset" onClick={handleExportPng} title="Exportă cadrul curent ca PNG">
             <FileImage size={15} /> PNG
           </button>
-          <button className="export-button" onClick={handleExport} disabled={exporting}>
+          <button className="export-button" onClick={handleExport} disabled={exporting} title="Exportă scena activă (⌘/Ctrl+E)">
             {exporting ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />}
             {exporting ? "Export..." : "Export video"}
           </button>
@@ -1033,7 +1068,7 @@ function App() {
 
           <div className="workspace-footnote">
             <span><Sparkles size={13} /> Procedural motion engine</span>
-            <span>Preview animat · Render local · Fără cloud</span>
+            <span>SPACE Play · ESC Stop · ⌘/Ctrl+S Save</span>
           </div>
         </section>
 

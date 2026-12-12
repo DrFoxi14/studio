@@ -291,6 +291,7 @@ export async function createProjectBlob(
         beatSync: scene.beatSync
       };
       if (scene.backgroundFile) {
+        if (scene.backgroundFile.size === 0) throw new Error("Fundalul scenei „" + serialized.name + "” este un fișier gol.");
         if (scene.backgroundFile.size <= mediaBudget) {
           serialized.backgroundMedia = {
             name: scene.backgroundFile.name,
@@ -309,6 +310,7 @@ export async function createProjectBlob(
     project.scenes = serializedScenes;
     project.activeSceneId = ids.has(activeSceneId ?? "") ? activeSceneId : scenes[0].id;
   } else if (backgroundFile) {
+    if (backgroundFile.size === 0) throw new Error("Fișierul media de fundal este gol.");
     if (backgroundFile.size <= MAX_EMBEDDED_MEDIA_BYTES) {
       project.backgroundMedia = {
         name: backgroundFile.name,
