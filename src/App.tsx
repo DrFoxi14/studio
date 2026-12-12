@@ -305,7 +305,15 @@ function App() {
         setNotice("Imaginea de fundal este pregătită.");
       };
       image.onerror = () => {
-        if (loadToken === backgroundLoadTokenRef.current) setNotice("Imaginea nu a putut fi decodificată.");
+        if (loadToken !== backgroundLoadTokenRef.current) return;
+        backgroundMediaRef.current = null;
+        setBackgroundFile(null);
+        setBackgroundName("");
+        if (backgroundObjectUrlRef.current === objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          backgroundObjectUrlRef.current = null;
+        }
+        setNotice("Imaginea nu a putut fi decodificată.");
       };
       image.src = objectUrl;
       return;
@@ -324,7 +332,15 @@ function App() {
       if (playingRef.current) void video.play().catch(() => undefined);
     };
     video.onerror = () => {
-      if (loadToken === backgroundLoadTokenRef.current) setNotice("Videoclipul nu a putut fi decodificat de browser.");
+      if (loadToken !== backgroundLoadTokenRef.current) return;
+      backgroundMediaRef.current = null;
+      setBackgroundFile(null);
+      setBackgroundName("");
+      if (backgroundObjectUrlRef.current === objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        backgroundObjectUrlRef.current = null;
+      }
+      setNotice("Videoclipul nu a putut fi decodificat de browser.");
     };
     video.load();
   };
@@ -379,6 +395,9 @@ function App() {
   };
 
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? layers[0];
+  const selectedLayerTransform = selectedLayer
+    ? getLayerTransform(selectedLayer, playhead, bpm, false)
+    : null;
 
   const updateLayer = (id: string, patch: Partial<MotionLayer>) => {
     const animatedProperties: AnimatedProperty[] = ["x", "y", "scale", "opacity", "rotation"];
@@ -662,7 +681,6 @@ function App() {
             </div>
             <div className="layer-list">
               {[...layers].reverse().map((layer, displayIndex) => {
-                const index = layers.length - 1 - displayIndex;
                 const frameCount = layer.tracks.reduce((total, track) => total + track.keyframes.length, 0);
                 return (
                   <div className={"layer-row " + (selectedLayerId === layer.id ? "selected" : "")} key={layer.id}>
@@ -709,7 +727,7 @@ function App() {
                 );
               })}
             </div>
-            {selectedLayer && (
+            {selectedLayer && selectedLayerTransform && (
               <div className="keyframe-editor">
                 <div className="keyframe-editor-title">
                   <div><KeyRound size={14} /><strong>{selectedLayer.name}</strong></div>
@@ -744,24 +762,24 @@ function App() {
                     </>
                   )}
                   <label className="layer-field">
-                    <span>POSITION X · {Math.round(selectedLayer.x)}%</span>
-                    <input type="range" min="-45" max="45" value={selectedLayer.x} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { x: Number(event.target.value) })} />
+                    <span>POSITION X · {Math.round(selectedLayerTransform.x)}%</span>
+                    <input type="range" min="-45" max="45" value={selectedLayerTransform.x} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { x: Number(event.target.value) })} />
                   </label>
                   <label className="layer-field">
-                    <span>POSITION Y · {Math.round(selectedLayer.y)}%</span>
-                    <input type="range" min="-45" max="45" value={selectedLayer.y} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { y: Number(event.target.value) })} />
+                    <span>POSITION Y · {Math.round(selectedLayerTransform.y)}%</span>
+                    <input type="range" min="-45" max="45" value={selectedLayerTransform.y} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { y: Number(event.target.value) })} />
                   </label>
                   <label className="layer-field">
-                    <span>SCALE · {Math.round(selectedLayer.scale * 100)}%</span>
-                    <input type="range" min="50" max="200" value={Math.round(selectedLayer.scale * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { scale: Number(event.target.value) / 100 })} />
+                    <span>SCALE · {Math.round(selectedLayerTransform.scale * 100)}%</span>
+                    <input type="range" min="50" max="200" value={Math.round(selectedLayerTransform.scale * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { scale: Number(event.target.value) / 100 })} />
                   </label>
                   <label className="layer-field">
-                    <span>OPACITY · {Math.round(selectedLayer.opacity * 100)}%</span>
-                    <input type="range" min="0" max="100" value={Math.round(selectedLayer.opacity * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) / 100 })} />
+                    <span>OPACITY · {Math.round(selectedLayerTransform.opacity * 100)}%</span>
+                    <input type="range" min="0" max="100" value={Math.round(selectedLayerTransform.opacity * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) / 100 })} />
                   </label>
                   <label className="layer-field">
-                    <span>ROTATION · {Math.round(selectedLayer.rotation)}°</span>
-                    <input type="range" min="-180" max="180" value={selectedLayer.rotation} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { rotation: Number(event.target.value) })} />
+                    <span>ROTATION · {Math.round(selectedLayerTransform.rotation)}°</span>
+                    <input type="range" min="-180" max="180" value={selectedLayerTransform.rotation} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { rotation: Number(event.target.value) })} />
                   </label>
                   <label className="layer-field">
                     <span>START · {formatTime(selectedLayer.startAt)}</span>

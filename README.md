@@ -65,7 +65,7 @@ Open the local address printed by Vite (normally `http://127.0.0.1:5173`).
 ## Development commands
 
 ```bash
-npm test       # unit tests for time and output dimensions
+npm test       # engine, project-file and audio-analysis tests
 npm run build  # TypeScript check + production build
 npm run preview
 ```
@@ -99,7 +99,11 @@ src/
     utils.ts           Time and output-dimension helpers
     utils.test.ts      Unit tests
     project.ts         Portable JSON project import/export
-    project.test.ts    Project serialization tests\n    layers.ts          Active layered renderer, scene layouts and keyframe interpolation\n    layers.test.ts     Keyframe and beat-pulse tests\n    audio.ts           Local BPM estimation\n    audio.test.ts      BPM estimation tests
+    project.test.ts    Project serialization and validation tests
+    layers.ts          Active layered renderer, scene layouts and keyframe interpolation
+    layers.test.ts     Keyframe and beat-pulse tests
+    audio.ts           Local BPM estimation
+    audio.test.ts      BPM estimation tests
   types.ts             Scene configuration types
   styles.css           Studio interface
 scripts/

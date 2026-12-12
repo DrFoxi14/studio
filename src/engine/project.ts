@@ -168,7 +168,15 @@ function normalizeLayers(value: unknown, durationSeconds: number): MotionLayer[]
 
   const backgroundCount = normalized.filter((layer) => layer.role === "background").length;
   if (backgroundCount > 1) throw new Error("Proiectul poate conține un singur layer Background.");
-  if (backgroundCount === 0) normalized.unshift({ ...DEFAULT_LAYERS[0], endAt: durationSeconds });
+  if (backgroundCount === 0) {
+    let backgroundId = "layer-background";
+    let suffix = 1;
+    while (ids.has(backgroundId)) {
+      backgroundId = "layer-background-auto-" + suffix;
+      suffix += 1;
+    }
+    normalized.unshift({ ...DEFAULT_LAYERS[0], id: backgroundId, endAt: durationSeconds });
+  }
   return normalized;
 }
 
@@ -184,10 +192,12 @@ function decodeEmbeddedMedia(media: SerializedMedia): File {
   }
 
   const base64 = match[2];
+  if (!base64) throw new Error("Fișierul media încorporat este gol.");
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   const estimatedBytes = Math.floor(base64.length * 3 / 4) - padding;
   if (estimatedBytes > MAX_EMBEDDED_MEDIA_BYTES) throw new Error("Fundalul încorporat depășește limita de 25 MB.");
   const binary = atob(base64);
+  if (binary.length === 0) throw new Error("Fișierul media încorporat este gol.");
   if (binary.length > MAX_EMBEDDED_MEDIA_BYTES) throw new Error("Fundalul încorporat depășește limita de 25 MB.");
 
   const bytes = new Uint8Array(binary.length);

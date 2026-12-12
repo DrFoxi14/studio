@@ -112,4 +112,33 @@ describe("Studio project files", () => {
       .rejects.toThrow("linkurile externe nu sunt acceptate");
   });
 
+
+  it("adds a missing background layer without duplicate IDs", async () => {
+    const noBackground = {
+      format: "studio-motion-project",
+      version: 2,
+      config: DEFAULT_CONFIG,
+      layers: [{ ...DEFAULT_LAYERS[1], id: "layer-background", role: "custom" as const }]
+    };
+    const loaded = await readProjectFile(new File([JSON.stringify(noBackground)], "missing-background.json", { type: "application/json" }));
+    const ids = loaded.layers.map((layer) => layer.id);
+    expect(loaded.layers.some((layer) => layer.role === "background")).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("rejects empty embedded media", async () => {
+    const emptyMedia = {
+      format: "studio-motion-project",
+      version: 2,
+      config: DEFAULT_CONFIG,
+      backgroundMedia: {
+        name: "empty.png",
+        type: "image/png",
+        dataUrl: "data:image/png;base64,"
+      }
+    };
+    await expect(readProjectFile(new File([JSON.stringify(emptyMedia)], "empty-media.json", { type: "application/json" })))
+      .rejects.toThrow("Fișierul media încorporat este gol");
+  });
+
 });

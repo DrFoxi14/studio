@@ -93,7 +93,7 @@ function drawAtmosphere(ctx: CanvasRenderingContext2D, width: number, height: nu
     ctx.restore();
   } else {
     ctx.save();
-    ctx.globalAlpha = 0.27;
+    ctx.globalAlpha *= 0.27;
     ctx.strokeStyle = rgba(theme.accent, 0.19);
     ctx.lineWidth = Math.max(1, width * 0.0008);
     for (let index = 0; index < 6; index += 1) {
@@ -219,7 +219,9 @@ function drawTextLayer(
     }
     y = layer.role === "headline" ? shortSide * 0.045 : shortSide * 0.19;
   } else if (isLowerThird) {
-    y = layer.role === "headline" ? height * 0.255 : height * 0.345;
+    y = layer.role === "headline"
+      ? height * (height > width ? 0.31 : 0.255)
+      : height * (height > width ? 0.38 : 0.345);
   } else if (isScripture) {
     y = layer.role === "eyebrow" ? -shortSide * 0.27
       : layer.role === "headline" ? shortSide * 0.285
@@ -383,7 +385,7 @@ export function drawLayeredScene(
       if (config.type !== "lower-third") {
         const pulse = beatSync && layer.beatPulse && bpm > 0 ? 1 + (1 - (elapsed * bpm / 60 % 1)) * 0.24 : 1;
         const accentWidth = shortSide * 0.16 * pulse;
-        const lineY = config.type === "scripture" ? shortSide * 0.22 : shortSide * 0.22;
+        const lineY = shortSide * 0.22;
         const gradientLine = ctx.createLinearGradient(-accentWidth / 2, 0, accentWidth / 2, 0);
         gradientLine.addColorStop(0, "rgba(255,255,255,0)");
         gradientLine.addColorStop(0.5, theme.accent);
