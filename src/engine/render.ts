@@ -1,4 +1,4 @@
-import type { SceneConfig, ThemeId } from "../types";
+import type { SceneConfig } from "../types";
 import { getTheme } from "./themes";
 import { formatTime } from "./utils";
 
