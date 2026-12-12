@@ -9,16 +9,21 @@
 - [x] Full HD / 4K output options and frame-rate selector
 - [x] Optional local audio input
 - [x] Browser MediaRecorder export
+- [x] Local image and video backgrounds
+- [x] Still PNG export
+- [x] Reusable JSON project files
+- [x] Editable typography and safe-area preview guides
+- [x] Ambient, Waves and Particles motion presets
 - [x] Pure local rendering; no paid AI API
 
-## v0.2 — Production workflow
+## v0.2 — Production workflow (implemented)
 
 - [x] Automatic localStorage save/restore for scene settings\n- [ ] Project save/load as portable JSON
-- [ ] Editable typography controls (font, size, tracking, alignment)
-- [ ] More motion presets: particles, soft-focus beams, gradients, bokeh and abstract geometry
-- [ ] Safe-area guides for LED walls and livestream layouts
-- [ ] Separate title / background / overlay controls
-- [ ] Still-frame PNG export
+- [x] Editable typography controls (font family, scale, alignment, vertical position)
+- [x] Three procedural motion presets: ambient, waves and particles
+- [x] Safe-area guides for LED walls and livestream layouts (preview only)
+- [x] Background media, dimming, typography and title-position controls
+- [x] Still-frame PNG export
 
 ## v0.3 — Worship and livestream packs
 

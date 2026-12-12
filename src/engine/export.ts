@@ -1,5 +1,5 @@
 import type { SceneConfig } from "../types";
-import { drawScene } from "./render";
+import { drawScene, type BackgroundMedia } from "./render";
 import { getOutputDimensions } from "./utils";
 
 export interface ExportResult {
@@ -11,6 +11,7 @@ export interface ExportResult {
 export interface ExportOptions {
   config: SceneConfig;
   audioFile?: File | null;
+  backgroundMedia?: BackgroundMedia | null;
   onProgress?: (progress: number) => void;
 }
 
@@ -24,8 +25,23 @@ function chooseMimeType(): string {
   return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate)) ?? "";
 }
 
+function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
+  if (video.readyState >= 2) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error("Videoclipul de fundal nu s-a încărcat la timp.")), 15000);
+    video.addEventListener("loadeddata", () => {
+      window.clearTimeout(timeout);
+      resolve();
+    }, { once: true });
+    video.addEventListener("error", () => {
+      window.clearTimeout(timeout);
+      reject(new Error("Nu s-a putut decoda videoclipul de fundal."));
+    }, { once: true });
+  });
+}
+
 export async function exportScene(canvas: HTMLCanvasElement, options: ExportOptions): Promise<ExportResult> {
-  const { config, audioFile, onProgress } = options;
+  const { config, audioFile, backgroundMedia = null, onProgress } = options;
   if (typeof MediaRecorder === "undefined") {
     throw new Error("Acest browser nu oferă MediaRecorder. Încearcă Chrome sau Safari actualizat.");
   }
@@ -34,9 +50,7 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
   }
 
   const mimeType = chooseMimeType();
-  if (!mimeType) {
-    throw new Error("Nu a fost găsit un format video acceptat de browser.");
-  }
+  if (!mimeType) throw new Error("Nu a fost găsit un format video acceptat de browser.");
 
   const dimensions = getOutputDimensions(config.aspectRatio, config.quality);
   const renderCanvas = document.createElement("canvas");
@@ -45,7 +59,14 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
   const context = renderCanvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("Nu s-a putut inițializa canvas-ul de export.");
 
-  drawScene(context, config, 0, dimensions.width, dimensions.height);
+  let videoBackground: HTMLVideoElement | null = backgroundMedia instanceof HTMLVideoElement ? backgroundMedia : null;
+  if (videoBackground) {
+    videoBackground.pause();
+    videoBackground.currentTime = 0;
+    await waitForVideoFrame(videoBackground);
+  }
+
+  drawScene(context, config, 0, dimensions.width, dimensions.height, backgroundMedia, false);
   const videoStream = renderCanvas.captureStream(config.fps);
   let audioContext: AudioContext | null = null;
   let audioSource: AudioBufferSourceNode | null = null;
@@ -68,7 +89,6 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
     ...videoStream.getVideoTracks(),
     ...(audioStream ? audioStream.getAudioTracks() : [])
   ]);
-
   const recorder = new MediaRecorder(combinedStream, {
     mimeType,
     videoBitsPerSecond: config.quality === "4k" ? 32_000_000 : 12_000_000,
@@ -80,24 +100,23 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
   let animationFrame = 0;
 
   return await new Promise<ExportResult>((resolve, reject) => {
+    const cleanup = () => {
+      cancelAnimationFrame(animationFrame);
+      videoStream.getTracks().forEach((track) => track.stop());
+      combinedStream.getTracks().forEach((track) => track.stop());
+      if (videoBackground) videoBackground.pause();
+      if (audioContext) void audioContext.close();
+    };
+
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data.size > 0) chunks.push(event.data);
     };
-
     recorder.onerror = () => {
-      cancelAnimationFrame(animationFrame);
-      videoStream.getTracks().forEach((track) => track.stop());
-      combinedStream.getTracks().forEach((track) => track.stop());
-      if (audioContext) void audioContext.close();
+      cleanup();
       reject(new Error("Înregistrarea video a eșuat. Redu rezoluția sau încearcă alt browser."));
     };
-
     recorder.onstop = () => {
-      cancelAnimationFrame(animationFrame);
-      videoStream.getTracks().forEach((track) => track.stop());
-      combinedStream.getTracks().forEach((track) => track.stop());
-      if (audioContext) void audioContext.close();
-
+      cleanup();
       const blob = new Blob(chunks, { type: mimeType });
       const extension = mimeType.includes("mp4") ? "mp4" : "webm";
       if (blob.size === 0) {
@@ -110,20 +129,39 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
 
     recorder.start(500);
     if (audioSource) audioSource.start(0);
+    if (videoBackground) void videoBackground.play().catch(() => undefined);
 
     const renderFrame = (now: number) => {
       const elapsed = Math.min(config.durationSeconds, (now - startedAt) / 1000);
-      drawScene(context, config, elapsed, dimensions.width, dimensions.height);
+      drawScene(context, config, elapsed, dimensions.width, dimensions.height, backgroundMedia, false);
       onProgress?.(Math.min(99, Math.round((elapsed / config.durationSeconds) * 100)));
-
       if (elapsed >= config.durationSeconds) {
         recorder.stop();
         return;
       }
       animationFrame = requestAnimationFrame(renderFrame);
     };
-
     animationFrame = requestAnimationFrame(renderFrame);
+  });
+}
+
+export async function exportStill(
+  config: SceneConfig,
+  elapsedSeconds: number,
+  backgroundMedia: BackgroundMedia | null = null
+): Promise<Blob> {
+  const dimensions = getOutputDimensions(config.aspectRatio, config.quality);
+  const canvas = document.createElement("canvas");
+  canvas.width = dimensions.width;
+  canvas.height = dimensions.height;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("Nu s-a putut inițializa exportul PNG.");
+  drawScene(context, config, elapsedSeconds, dimensions.width, dimensions.height, backgroundMedia, false);
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Exportul PNG a eșuat."));
+    }, "image/png");
   });
 }
 

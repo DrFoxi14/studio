@@ -6,6 +6,13 @@ A free, local-first motion graphics workspace for church screens, worship backgr
 
 ## What is included
 
+- **Local media backgrounds:** import an image or muted looping video (up to 150 MB) and crop it to cover the output.
+- **Typography controls:** sans / serif, title scaling, left / center / right alignment and vertical positioning.
+- **Three procedural motion presets:** Ambient, Waves and Particles.
+- **Stage safe-area guides** visible in preview but excluded from exports.
+- **Still-frame PNG export** at the selected output dimensions.
+- **Portable project JSON:** save and reopen the scene settings, with media embedded when the file is 25 MB or smaller.
+
 - **Five scene types:** service countdown, worship visual, sermon title, speaker lower third and scripture slide.
 - **Four visual themes:** Aurora, Ember, Ocean and Monochrome.
 - **Live canvas preview** with play, pause, reset and timeline scrubbing.
@@ -28,7 +35,7 @@ This is a deterministic motion-graphics renderer, not a text-to-video model. It 
 
 1. Install Node.js 22.12 or newer from [nodejs.org](https://nodejs.org/).
 2. Download or clone this repository.
-3. Double-click `run-mac.command`. The first run installs dependencies; Vite opens the local app in your browser.
+3. Double-click the root-level `run-mac.command`. The first run installs dependencies; Vite opens the local app in your browser.
 
 Or use Terminal:
 
@@ -75,6 +82,8 @@ src/
     themes.ts          Color palettes
     utils.ts           Time and output-dimension helpers
     utils.test.ts      Unit tests
+    project.ts         Portable JSON project import/export
+    project.test.ts    Project serialization tests
   types.ts             Scene configuration types
   styles.css           Studio interface
 scripts/
@@ -83,6 +92,14 @@ scripts/
 docs/
   ROADMAP.md           Next development stages
 ```
+
+## Project portability and media
+
+- Scene settings are autosaved in this browser on this device.
+- Use **Save** to download a `.studio.json` project and **Open** to restore it.
+- Small background media files (up to 25 MB) are embedded in the project JSON. Larger media files are not embedded; keep the original file beside the project.
+- Imported image/video files stay on the device. Background video audio is muted; use the separate audio track if you need soundtrack audio in the export.
+- The 150 MB media-import limit is intended to keep browser memory use manageable. Browser codecs still determine which video files can be previewed.
 
 ## License
 
