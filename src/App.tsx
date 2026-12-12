@@ -305,15 +305,7 @@ function App() {
         setNotice("Imaginea de fundal este pregătită.");
       };
       image.onerror = () => {
-        if (loadToken !== backgroundLoadTokenRef.current) return;
-        backgroundMediaRef.current = null;
-        setBackgroundFile(null);
-        setBackgroundName("");
-        if (backgroundObjectUrlRef.current === objectUrl) {
-          URL.revokeObjectURL(objectUrl);
-          backgroundObjectUrlRef.current = null;
-        }
-        setNotice("Imaginea nu a putut fi decodificată.");
+        if (loadToken === backgroundLoadTokenRef.current) setNotice("Imaginea nu a putut fi decodificată.");
       };
       image.src = objectUrl;
       return;
@@ -332,15 +324,7 @@ function App() {
       if (playingRef.current) void video.play().catch(() => undefined);
     };
     video.onerror = () => {
-      if (loadToken !== backgroundLoadTokenRef.current) return;
-      backgroundMediaRef.current = null;
-      setBackgroundFile(null);
-      setBackgroundName("");
-      if (backgroundObjectUrlRef.current === objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-        backgroundObjectUrlRef.current = null;
-      }
-      setNotice("Videoclipul nu a putut fi decodificat de browser.");
+      if (loadToken === backgroundLoadTokenRef.current) setNotice("Videoclipul nu a putut fi decodificat de browser.");
     };
     video.load();
   };
@@ -678,6 +662,7 @@ function App() {
             </div>
             <div className="layer-list">
               {[...layers].reverse().map((layer, displayIndex) => {
+                const index = layers.length - 1 - displayIndex;
                 const frameCount = layer.tracks.reduce((total, track) => total + track.keyframes.length, 0);
                 return (
                   <div className={"layer-row " + (selectedLayerId === layer.id ? "selected" : "")} key={layer.id}>

@@ -12,7 +12,13 @@ export interface LayerTransform {
 
 export function interpolateKeyframes(keyframes: LayerKeyframe[], time: number, fallback: number): number {
   if (keyframes.length === 0) return fallback;
-  const sorted = [...keyframes].sort((a, b) => a.time - b.time);
+  const ordered = [...keyframes].sort((a, b) => a.time - b.time);
+  const sorted: LayerKeyframe[] = [];
+  for (const frame of ordered) {
+    const previous = sorted[sorted.length - 1];
+    if (previous && Math.abs(previous.time - frame.time) < 0.001) sorted[sorted.length - 1] = frame;
+    else sorted.push(frame);
+  }
   if (time <= sorted[0].time) return sorted[0].value;
   if (time >= sorted[sorted.length - 1].time) return sorted[sorted.length - 1].value;
 
