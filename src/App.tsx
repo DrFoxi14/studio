@@ -1134,7 +1134,7 @@ function App() {
               void onBackgroundSelected(event.target.files?.[0]);
               event.currentTarget.value = "";
             }} />
-            {backgroundFile && <button className="remove-audio" onClick={clearBackgroundMedia}>Remove background</button>}
+            {backgroundFile && <button className="remove-audio" onClick={() => clearBackgroundMedia()}>Remove background</button>}
             <div className="field-heading field-gap"><label htmlFor="background-dim">BACKGROUND DIM</label><span>{config.backgroundDim}%</span></div>
             <input id="background-dim" className="range-input" type="range" min="0" max="80" step="5" value={config.backgroundDim} onChange={(event) => updateConfig({ backgroundDim: Number(event.target.value) })} />
           </section>
