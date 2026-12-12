@@ -25,10 +25,10 @@
 - [x] Background media, dimming, typography and title-position controls
 - [x] Still-frame PNG export
 
-## v0.3 — Worship and livestream packs
+## v0.3 — Layered worship motion editor (implemented)
 
 - [ ] Song setlists and reusable scene collections
-- [ ] Scripture templates with editable reference and body
+- [x] Layer stack with visibility, reorder, and custom text layers\n- [x] Timeline keyframes for position, scale, rotation and opacity\n- [x] Linear and ease-in-out interpolation\n- [x] Local BPM estimation from an imported audio file\n- [x] Beat-synchronized layer pulse and beat grid\n- [x] Four worship visual starting presets\n- [ ] Song setlists and reusable scene collections\n- [ ] Scripture templates with editable reference and body
 - [ ] Lower-third variants for speakers, guests and announcements
 - [ ] Countdown variants (numeric, progress bar, minimal)
 - [ ] Audio-reactive preview option

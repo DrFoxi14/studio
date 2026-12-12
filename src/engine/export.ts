@@ -1,5 +1,6 @@
-import type { SceneConfig } from "../types";
-import { drawScene, type BackgroundMedia } from "./render";
+import type { MotionLayer, SceneConfig } from "../types";
+import { drawLayeredScene } from "./layers";
+import type { BackgroundMedia } from "./render";
 import { getOutputDimensions } from "./utils";
 
 export interface ExportResult {
@@ -10,6 +11,9 @@ export interface ExportResult {
 
 export interface ExportOptions {
   config: SceneConfig;
+  layers: MotionLayer[];
+  bpm: number;
+  beatSync: boolean;
   audioFile?: File | null;
   backgroundMedia?: BackgroundMedia | null;
   onProgress?: (progress: number) => void;
@@ -41,7 +45,7 @@ function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
 }
 
 export async function exportScene(canvas: HTMLCanvasElement, options: ExportOptions): Promise<ExportResult> {
-  const { config, audioFile, backgroundMedia = null, onProgress } = options;
+  const { config, layers, bpm, beatSync, audioFile, backgroundMedia = null, onProgress } = options;
   if (typeof MediaRecorder === "undefined") {
     throw new Error("Acest browser nu oferă MediaRecorder. Încearcă Chrome sau Safari actualizat.");
   }
@@ -59,25 +63,23 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
   const context = renderCanvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("Nu s-a putut inițializa canvas-ul de export.");
 
-  let videoBackground: HTMLVideoElement | null = backgroundMedia instanceof HTMLVideoElement ? backgroundMedia : null;
+  const videoBackground = backgroundMedia instanceof HTMLVideoElement ? backgroundMedia : null;
   if (videoBackground) {
     videoBackground.pause();
     videoBackground.currentTime = 0;
     await waitForVideoFrame(videoBackground);
   }
 
-  drawScene(context, config, 0, dimensions.width, dimensions.height, backgroundMedia, false);
+  drawLayeredScene(context, config, layers, 0, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
   const videoStream = renderCanvas.captureStream(config.fps);
   let audioContext: AudioContext | null = null;
   let audioSource: AudioBufferSourceNode | null = null;
   let audioStream: MediaStream | null = null;
 
   if (audioFile) {
-    const AudioContextConstructor = window.AudioContext;
-    audioContext = new AudioContextConstructor();
+    audioContext = new window.AudioContext();
     await audioContext.resume();
-    const audioBytes = await audioFile.arrayBuffer();
-    const decoded = await audioContext.decodeAudioData(audioBytes);
+    const decoded = await audioContext.decodeAudioData(await audioFile.arrayBuffer());
     audioSource = audioContext.createBufferSource();
     audioSource.buffer = decoded;
     const destination = audioContext.createMediaStreamDestination();
@@ -107,7 +109,6 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
       if (videoBackground) videoBackground.pause();
       if (audioContext) void audioContext.close();
     };
-
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data.size > 0) chunks.push(event.data);
     };
@@ -133,7 +134,7 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
 
     const renderFrame = (now: number) => {
       const elapsed = Math.min(config.durationSeconds, (now - startedAt) / 1000);
-      drawScene(context, config, elapsed, dimensions.width, dimensions.height, backgroundMedia, false);
+      drawLayeredScene(context, config, layers, elapsed, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
       onProgress?.(Math.min(99, Math.round((elapsed / config.durationSeconds) * 100)));
       if (elapsed >= config.durationSeconds) {
         recorder.stop();
@@ -148,7 +149,10 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
 export async function exportStill(
   config: SceneConfig,
   elapsedSeconds: number,
-  backgroundMedia: BackgroundMedia | null = null
+  backgroundMedia: BackgroundMedia | null = null,
+  layers: MotionLayer[] = [],
+  bpm = 72,
+  beatSync = false
 ): Promise<Blob> {
   const dimensions = getOutputDimensions(config.aspectRatio, config.quality);
   const canvas = document.createElement("canvas");
@@ -156,7 +160,7 @@ export async function exportStill(
   canvas.height = dimensions.height;
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("Nu s-a putut inițializa exportul PNG.");
-  drawScene(context, config, elapsedSeconds, dimensions.width, dimensions.height, backgroundMedia, false);
+  drawLayeredScene(context, config, layers, elapsedSeconds, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
   return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -168,12 +172,7 @@ export async function exportStill(
 export function downloadExport(blob: Blob, extension: string, title: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
-  const cleanTitle = title
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "studio-export";
+  const cleanTitle = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "studio-export";
   anchor.href = url;
   anchor.download = cleanTitle + "." + extension;
   document.body.appendChild(anchor);

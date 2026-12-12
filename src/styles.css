@@ -236,3 +236,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .topbar-right { gap: 6px; }
   .topbar-right .export-button { padding: 8px 9px; }
 }
+
+
+.beat-grid-marker { position: absolute; z-index: 1; top: 0; bottom: 0; width: 1px; background: rgba(165, 190, 245, .12); pointer-events: none; }
+.timeline-playhead { position: absolute; z-index: 3; top: 0; bottom: 0; width: 1px; background: #e3c18d; box-shadow: 0 0 6px rgba(227, 193, 141, .45); pointer-events: none; }

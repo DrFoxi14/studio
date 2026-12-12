@@ -10,6 +10,15 @@ import {
   Film,
   Image,
   LoaderCircle,
+  Layers,
+  Eye,
+  EyeOff,
+  Plus,
+  Trash2,
+  KeyRound,
+  Activity,
+  ArrowUp,
+  ArrowDown,
   Monitor,
   Music2,
   Pause,
@@ -28,13 +37,14 @@ import {
   WandSparkles
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { DEFAULT_CONFIG } from "./types";
-import type { AspectRatio, OutputQuality, SceneConfig, SceneType } from "./types";
+import { DEFAULT_CONFIG, DEFAULT_LAYERS, DEFAULT_BPM } from "./types";
+import type { AnimatedProperty, AspectRatio, MotionLayer, OutputQuality, SceneConfig, SceneType } from "./types";
 import { THEMES } from "./engine/themes";
-import { drawScene } from "./engine/render";
+import type { BackgroundMedia } from "./engine/render";
+import { drawLayeredScene, getLayerTransform, WORSHIP_PRESETS } from "./engine/layers";
+import { estimateBpmFromAudio } from "./engine/audio";
 import { downloadExport, exportScene, exportStill } from "./engine/export";
 import { createProjectBlob, readProjectFile } from "./engine/project";
-import type { BackgroundMedia } from "./engine/render";
 import { getPreviewDimensions, formatTime } from "./engine/utils";
 
 const sceneOptions: { type: SceneType; label: string; description: string; icon: LucideIcon }[] = [
@@ -55,12 +65,42 @@ function App() {
   const [config, setConfig] = useState<SceneConfig>(() => {
     try {
       const saved = window.localStorage.getItem("studio-project-v1");
-      if (saved) return { ...DEFAULT_CONFIG, ...(JSON.parse(saved) as Partial<SceneConfig>) };
+      if (saved) {
+        const parsed = JSON.parse(saved) as { config?: Partial<SceneConfig> } & Partial<SceneConfig>;
+        return { ...DEFAULT_CONFIG, ...(parsed.config ?? parsed) };
+      }
     } catch {
       // Ignore unavailable or malformed local project data.
     }
     return DEFAULT_CONFIG;
   });
+  const [layers, setLayers] = useState<MotionLayer[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("studio-project-v1");
+      if (saved) {
+        const parsed = JSON.parse(saved) as { layers?: MotionLayer[] };
+        if (Array.isArray(parsed.layers) && parsed.layers.length) return parsed.layers;
+      }
+    } catch {
+      // Fall back to the default composition.
+    }
+    return DEFAULT_LAYERS.map((layer) => ({ ...layer }));
+  });
+  const [selectedLayerId, setSelectedLayerId] = useState("layer-headline");
+  const [keyframeProperty, setKeyframeProperty] = useState<AnimatedProperty>("opacity");
+  const [bpm, setBpm] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("studio-project-v1");
+      return saved ? Math.min(220, Math.max(40, Number((JSON.parse(saved) as { bpm?: number }).bpm) || DEFAULT_BPM)) : DEFAULT_BPM;
+    } catch { return DEFAULT_BPM; }
+  });
+  const [beatSync, setBeatSync] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("studio-project-v1");
+      return saved ? Boolean((JSON.parse(saved) as { beatSync?: boolean }).beatSync) : false;
+    } catch { return false; }
+  });
+  const [analyzingBpm, setAnalyzingBpm] = useState(false);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -74,11 +114,17 @@ function App() {
   const [notice, setNotice] = useState("");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const configRef = useRef(config);
+  const layersRef = useRef(layers);
+  const bpmRef = useRef(bpm);
+  const beatSyncRef = useRef(beatSync);
   const playheadRef = useRef(playhead);
   const playingRef = useRef(false);
   const startedAtRef = useRef(0);
 
   configRef.current = config;
+  layersRef.current = layers;
+  bpmRef.current = bpm;
+  beatSyncRef.current = beatSync;
   playheadRef.current = playhead;
 
   useEffect(() => () => {
@@ -87,11 +133,11 @@ function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem("studio-project-v1", JSON.stringify(config));
+      window.localStorage.setItem("studio-project-v1", JSON.stringify({ config, layers, bpm, beatSync }));
     } catch {
       setNotice("Browserul nu a putut salva automat setările locale.");
     }
-  }, [config]);
+  }, [config, layers, bpm, beatSync]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -125,7 +171,7 @@ function App() {
       const canvas = canvasRef.current;
       const context = canvas?.getContext("2d");
       if (canvas && context) {
-        drawScene(context, configRef.current, playheadRef.current, canvas.width, canvas.height, backgroundMediaRef.current);
+        drawLayeredScene(context, configRef.current, layersRef.current, playheadRef.current, canvas.width, canvas.height, backgroundMediaRef.current, bpmRef.current, beatSyncRef.current);
       }
       frameId = requestAnimationFrame(tick);
     };
@@ -197,6 +243,9 @@ function App() {
         config,
         audioFile,
         backgroundMedia: backgroundMediaRef.current,
+        layers,
+        bpm,
+        beatSync,
         onProgress: (progress) => setExportProgress(progress)
       });
       downloadExport(result.blob, result.extension, config.title);
@@ -274,7 +323,7 @@ function App() {
     setPlaying(false);
     if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
     try {
-      const blob = await exportStill(config, playheadRef.current, backgroundMediaRef.current);
+      const blob = await exportStill(config, playheadRef.current, backgroundMediaRef.current, layers, bpm, beatSync);
       downloadExport(blob, "png", config.title);
       setNotice("Cadru PNG exportat la rezoluția aleasă.");
     } catch (error) {
@@ -284,7 +333,7 @@ function App() {
 
   const handleSaveProject = async () => {
     try {
-      const result = await createProjectBlob(config, backgroundFile);
+      const result = await createProjectBlob(config, backgroundFile, layers, bpm, beatSync);
       downloadExport(result.blob, "studio.json", config.title);
       if (backgroundFile && !result.mediaIncluded) {
         setNotice("Proiectul a fost salvat, dar fundalul nu a fost inclus deoarece depășește 25 MB. Păstrează fișierul media separat.");
@@ -301,6 +350,10 @@ function App() {
     try {
       const loaded = await readProjectFile(file);
       updateConfig(loaded.config);
+      setLayers(loaded.layers);
+      setSelectedLayerId(loaded.layers.find((layer) => layer.role === "headline")?.id ?? loaded.layers[0]?.id ?? "");
+      setBpm(loaded.bpm);
+      setBeatSync(loaded.beatSync);
       if (loaded.backgroundFile) {
         await onBackgroundSelected(loaded.backgroundFile);
         setNotice("Proiect încărcat împreună cu fundalul media.");
@@ -312,6 +365,115 @@ function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Fișierul de proiect nu a putut fi încărcat.");
     }
+  };
+
+  const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? layers[0];
+
+  const updateLayer = (id: string, patch: Partial<MotionLayer>) => {
+    setLayers((current) => current.map((layer) => layer.id === id && !layer.locked ? { ...layer, ...patch } : layer));
+  };
+
+  const addCustomLayer = () => {
+    const id = "custom-" + Date.now().toString(36);
+    const layer: MotionLayer = {
+      id,
+      name: "Text layer " + (layers.filter((item) => item.role === "custom").length + 1),
+      role: "custom",
+      visible: true,
+      locked: false,
+      opacity: 1,
+      x: 0,
+      y: 0,
+      scale: 1,
+      rotation: 0,
+      startAt: 0,
+      endAt: config.durationSeconds,
+      content: "TEXT NOU",
+      color: "#ffffff",
+      beatPulse: false,
+      tracks: []
+    };
+    setLayers((current) => [...current, layer]);
+    setSelectedLayerId(id);
+    setNotice("Layer text nou adăugat.");
+  };
+
+  const deleteSelectedLayer = () => {
+    if (!selectedLayer || selectedLayer.role === "background") return;
+    setLayers((current) => current.filter((layer) => layer.id !== selectedLayer.id));
+    const fallback = layers.find((layer) => layer.id !== selectedLayer.id);
+    setSelectedLayerId(fallback?.id ?? "layer-headline");
+  };
+
+  const moveLayer = (id: string, direction: -1 | 1) => {
+    setLayers((current) => {
+      const index = current.findIndex((layer) => layer.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const addKeyframeAtPlayhead = () => {
+    if (!selectedLayer || selectedLayer.locked) return;
+    const transform = getLayerTransform(selectedLayer, playheadRef.current, bpm, beatSync);
+    const value = transform[keyframeProperty];
+    const frame = {
+      id: "kf-" + Date.now().toString(36),
+      time: Number(playheadRef.current.toFixed(2)),
+      value,
+      easing: "ease-in-out" as const
+    };
+    setLayers((current) => current.map((layer) => {
+      if (layer.id !== selectedLayer.id) return layer;
+      const existing = layer.tracks.find((track) => track.property === keyframeProperty);
+      if (!existing) return { ...layer, tracks: [...layer.tracks, { property: keyframeProperty, keyframes: [frame] }] };
+      const otherTracks = layer.tracks.filter((track) => track.property !== keyframeProperty);
+      const nextTrack = {
+        ...existing,
+        keyframes: [...existing.keyframes.filter((key) => Math.abs(key.time - frame.time) > 0.02), frame].sort((a, b) => a.time - b.time)
+      };
+      return { ...layer, tracks: [...otherTracks, nextTrack] };
+    }));
+    setNotice("Keyframe adăugat la " + formatTime(playheadRef.current) + ".");
+  };
+
+  const removeKeyframeAtPlayhead = () => {
+    if (!selectedLayer) return;
+    setLayers((current) => current.map((layer) => layer.id !== selectedLayer.id ? layer : ({
+      ...layer,
+      tracks: layer.tracks
+        .map((track) => ({ ...track, keyframes: track.keyframes.filter((frame) => Math.abs(frame.time - playheadRef.current) > 0.35) }))
+        .filter((track) => track.keyframes.length > 0)
+    })));
+    setNotice("Keyframe-ul din apropierea cursorului a fost eliminat.");
+  };
+
+  const handleEstimateBpm = async () => {
+    if (!audioFile || analyzingBpm) return;
+    setAnalyzingBpm(true);
+    setNotice("Analizez local pulsul piesei audio…");
+    try {
+      const detected = await estimateBpmFromAudio(audioFile);
+      setBpm(detected);
+      setBeatSync(true);
+      setNotice("Tempo estimat: " + detected + " BPM. Sincronizarea pe beat este activată.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Analiza BPM nu a reușit.");
+    } finally {
+      setAnalyzingBpm(false);
+    }
+  };
+
+  const applyWorshipPreset = (presetId: string) => {
+    const preset = WORSHIP_PRESETS.find((item) => item.id === presetId);
+    if (!preset) return;
+    updateConfig({ type: "worship", theme: preset.theme, motionPreset: preset.motion, backgroundDim: preset.dim });
+    setBpm(preset.bpm);
+    setBeatSync(true);
+    setNotice("Preset " + preset.name + " aplicat. Ajustează BPM-ul după piesă.");
   };
 
   const ratioClass = config.aspectRatio === "9:16" ? "portrait" : config.aspectRatio === "1:1" ? "square" : "landscape";
@@ -391,7 +553,7 @@ function App() {
           </div>
 
           <div className="left-footer">
-            <div className="version-line"><span>STUDIO</span><span>v0.2.0</span></div>
+            <div className="version-line"><span>STUDIO</span><span>v0.3.0</span></div>
             <span className="privacy-line"><span className="privacy-dot" /> Nothing leaves this device</span>
           </div>
         </aside>
@@ -451,6 +613,124 @@ function App() {
               <Clock3 size={14} /> {Math.floor(config.durationSeconds / 60)}:{String(config.durationSeconds % 60).padStart(2, "0")}
             </div>
           </div>
+
+          <section className="layers-dock">
+            <div className="layers-dock-header">
+              <div className="layers-title"><Layers size={15} /><strong>Layers & keyframes</strong><span>{layers.length} LAYERS</span></div>
+              <button className="small-action primary-small" onClick={addCustomLayer}><Plus size={13} /> Add text</button>
+            </div>
+            <div className="layer-list">
+              {layers.map((layer, index) => {
+                const frameCount = layer.tracks.reduce((total, track) => total + track.keyframes.length, 0);
+                return (
+                  <div className={"layer-row " + (selectedLayerId === layer.id ? "selected" : "")} key={layer.id}>
+                    <button className="layer-select" onClick={() => setSelectedLayerId(layer.id)}>
+                      <span className="layer-order">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="layer-name">{layer.name}</span>
+                      <span className="layer-role">{layer.role}</span>
+                    </button>
+                    <div className="layer-timeline" title={frameCount + " keyframes"}>
+                      <span className="layer-range" style={{
+                        left: (layer.startAt / config.durationSeconds * 100) + "%",
+                        width: (Math.max(0, layer.endAt - layer.startAt) / config.durationSeconds * 100) + "%"
+                      }} />
+                      {beatSync && Array.from({ length: Math.ceil(Math.ceil(config.durationSeconds / (240 / bpm)) / Math.ceil(Math.ceil(config.durationSeconds / (240 / bpm)) / 32)) }, (_, bar) => (
+                        <span
+                          key={layer.id + "-bar-" + bar}
+                          className="beat-grid-marker"
+                          style={{ left: (bar * Math.ceil(Math.ceil(config.durationSeconds / (240 / bpm)) / 32) * (240 / bpm) / config.durationSeconds * 100) + "%" }}
+                        />
+                      ))}
+                      <span className="timeline-playhead" style={{ left: (playhead / config.durationSeconds * 100) + "%" }} />
+                      {layer.tracks.flatMap((track) => track.keyframes.map((frame) => (
+                        <button
+                          key={layer.id + "-" + track.property + "-" + frame.id}
+                          className="keyframe-marker"
+                          style={{ left: (frame.time / config.durationSeconds * 100) + "%" }}
+                          title={track.property + " · " + formatTime(frame.time)}
+                          onClick={() => {
+                            playingRef.current = false;
+                            setPlaying(false);
+                            playheadRef.current = frame.time;
+                            setPlayhead(frame.time);
+                          }}
+                        />
+                      )))}
+                    </div>
+                    <button className="layer-visibility" title={layer.visible ? "Hide layer" : "Show layer"} onClick={() => setLayers((current) => current.map((item) => item.id === layer.id ? { ...item, visible: !item.visible } : item))}>
+                      {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                    <button className="layer-order-button" title="Move up" disabled={index === 0} onClick={() => moveLayer(layer.id, -1)}><ArrowUp size={13} /></button>
+                    <button className="layer-order-button" title="Move down" disabled={index === layers.length - 1} onClick={() => moveLayer(layer.id, 1)}><ArrowDown size={13} /></button>
+                  </div>
+                );
+              })}
+            </div>
+            {selectedLayer && (
+              <div className="keyframe-editor">
+                <div className="keyframe-editor-title">
+                  <div><KeyRound size={14} /><strong>{selectedLayer.name}</strong></div>
+                  <span>{selectedLayer.tracks.reduce((total, track) => total + track.keyframes.length, 0)} KEYFRAMES</span>
+                </div>
+                <div className="keyframe-tools">
+                  <select className="text-input keyframe-property" value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value as AnimatedProperty)}>
+                    <option value="opacity">Opacity</option>
+                    <option value="x">Position X</option>
+                    <option value="y">Position Y</option>
+                    <option value="scale">Scale</option>
+                    <option value="rotation">Rotation</option>
+                  </select>
+                  <button className="small-action primary-small" onClick={addKeyframeAtPlayhead} disabled={selectedLayer.locked}>
+                    <Plus size={13} /> Keyframe at {formatTime(playhead)}
+                  </button>
+                  <button className="small-action" onClick={removeKeyframeAtPlayhead} disabled={selectedLayer.locked}>
+                    <Trash2 size={13} /> Remove
+                  </button>
+                </div>
+                <div className="keyframe-fields">
+                  {selectedLayer.role === "custom" && (
+                    <label className="layer-field custom-content-field">
+                      <span>TEXT CONTENT</span>
+                      <input className="text-input" value={selectedLayer.content} maxLength={500} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { content: event.target.value })} />
+                    </label>
+                  )}
+                  <label className="layer-field">
+                    <span>POSITION X · {Math.round(selectedLayer.x)}%</span>
+                    <input type="range" min="-45" max="45" value={selectedLayer.x} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { x: Number(event.target.value) })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>POSITION Y · {Math.round(selectedLayer.y)}%</span>
+                    <input type="range" min="-45" max="45" value={selectedLayer.y} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { y: Number(event.target.value) })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>SCALE · {Math.round(selectedLayer.scale * 100)}%</span>
+                    <input type="range" min="50" max="200" value={Math.round(selectedLayer.scale * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { scale: Number(event.target.value) / 100 })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>OPACITY · {Math.round(selectedLayer.opacity * 100)}%</span>
+                    <input type="range" min="0" max="100" value={Math.round(selectedLayer.opacity * 100)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) / 100 })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>ROTATION · {Math.round(selectedLayer.rotation)}°</span>
+                    <input type="range" min="-180" max="180" value={selectedLayer.rotation} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { rotation: Number(event.target.value) })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>START · {formatTime(selectedLayer.startAt)}</span>
+                    <input type="range" min="0" max={config.durationSeconds} value={Math.min(config.durationSeconds, selectedLayer.startAt)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { startAt: Number(event.target.value) })} />
+                  </label>
+                  <label className="layer-field">
+                    <span>END · {formatTime(selectedLayer.endAt)}</span>
+                    <input type="range" min="0" max={config.durationSeconds} value={Math.min(config.durationSeconds, selectedLayer.endAt)} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { endAt: Number(event.target.value) })} />
+                  </label>
+                  <label className="layer-field beat-toggle">
+                    <input type="checkbox" checked={selectedLayer.beatPulse} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { beatPulse: event.target.checked })} />
+                    <span>Pulse on beat</span>
+                  </label>
+                  <button className="small-action delete-layer" onClick={deleteSelectedLayer} disabled={selectedLayer.role === "background"}><Trash2 size={13} /> Delete layer</button>
+                </div>
+              </div>
+            )}
+          </section>
 
           {exporting && (
             <div className="export-progress">
@@ -601,6 +881,28 @@ function App() {
                   {config.motionPreset === preset && <Check size={12} className="theme-check" />}
                 </button>
               ))}
+            </div>
+            <div className="field-heading field-gap"><label>WORSHIP LOOKS</label><span>4 PRESETS</span></div>
+            <div className="worship-presets">
+              {WORSHIP_PRESETS.map((preset) => (
+                <button key={preset.id} className={"worship-preset " + (config.type === "worship" && config.theme === preset.theme && config.motionPreset === preset.motion ? "selected" : "")} onClick={() => applyWorshipPreset(preset.id)} title={preset.description}>
+                  <span className={"preset-orb preset-" + preset.id} />
+                  <span><strong>{preset.name}</strong><small>{preset.bpm} BPM starting point</small></span>
+                </button>
+              ))}
+            </div>
+            <div className="bpm-panel">
+              <div className="field-heading"><label htmlFor="bpm-input">MUSIC TEMPO</label><span>BPM</span></div>
+              <input id="bpm-input" className="text-input bpm-input" type="number" min="40" max="220" step="1" value={bpm} onChange={(event) => setBpm(Math.min(220, Math.max(40, Number(event.target.value) || 40)))} />
+              <button className="small-action bpm-detect" onClick={handleEstimateBpm} disabled={!audioFile || analyzingBpm}>
+                {analyzingBpm ? <LoaderCircle size={13} className="spin" /> : <Activity size={13} />}
+                {analyzingBpm ? "Analyzing..." : "Detect BPM from audio"}
+              </button>
+              <label className="safe-area-toggle beat-sync-toggle">
+                <input type="checkbox" checked={beatSync} onChange={(event) => setBeatSync(event.target.checked)} />
+                <span>Synchronize motion to beat</span>
+              </label>
+              <small className="bpm-hint">Local audio analysis estimates tempo from rhythm energy. Results are suggestions; verify against the track.</small>
             </div>
             <label className="safe-area-toggle">
               <input type="checkbox" checked={config.showSafeArea} onChange={(event) => updateConfig({ showSafeArea: event.target.checked })} />

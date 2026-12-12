@@ -1,8 +1,8 @@
-import { DEFAULT_CONFIG } from "../types";
-import type { SceneConfig } from "../types";
+import { DEFAULT_CONFIG, DEFAULT_LAYERS, DEFAULT_BPM } from "../types";
+import type { MotionLayer, SceneConfig } from "../types";
 
 const PROJECT_FORMAT = "studio-motion-project";
-const PROJECT_VERSION = 1;
+const PROJECT_VERSION = 2;
 const MAX_EMBEDDED_MEDIA_BYTES = 25 * 1024 * 1024;
 
 interface SerializedMedia {
@@ -16,11 +16,17 @@ interface SerializedProject {
   version: number;
   savedAt: string;
   config: Partial<SceneConfig>;
+  layers?: MotionLayer[];
+  bpm?: number;
+  beatSync?: boolean;
   backgroundMedia?: SerializedMedia;
 }
 
 export interface LoadedProject {
   config: SceneConfig;
+  layers: MotionLayer[];
+  bpm: number;
+  beatSync: boolean;
   backgroundFile: File | null;
   mediaWasIncluded: boolean;
 }
@@ -74,12 +80,63 @@ function normalizeConfig(value: Partial<SceneConfig>): SceneConfig {
   };
 }
 
-export async function createProjectBlob(config: SceneConfig, backgroundFile: File | null): Promise<{ blob: Blob; mediaIncluded: boolean }> {
+function normalizeLayers(value: unknown, durationSeconds: number): MotionLayer[] {
+  if (!Array.isArray(value) || value.length === 0) return DEFAULT_LAYERS.map((layer) => ({ ...layer, endAt: durationSeconds }));
+  if (value.length > 32) throw new Error("Proiectul conține prea multe layere (maximum 32).");
+
+  const roles = ["background", "headline", "subtitle", "eyebrow", "accent", "particles", "custom"];
+  const properties = ["x", "y", "scale", "opacity", "rotation"];
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object") throw new Error("Un layer din proiect nu este valid.");
+    const layer = entry as Partial<MotionLayer>;
+    if (!roles.includes(String(layer.role))) throw new Error("Un layer are un rol necunoscut.");
+    const tracks = Array.isArray(layer.tracks) ? layer.tracks.slice(0, 5).map((track) => {
+      if (!track || !properties.includes(String(track.property))) throw new Error("Un keyframe track are o proprietate necunoscută.");
+      const keyframes = Array.isArray(track.keyframes) ? track.keyframes.slice(0, 100).map((frame) => ({
+        id: String(frame.id || "key-" + index),
+        time: Math.min(durationSeconds, Math.max(0, Number(frame.time) || 0)),
+        value: Math.max(-10000, Math.min(10000, Number(frame.value) || 0)),
+        easing: frame.easing === "ease-in-out" ? "ease-in-out" as const : "linear" as const
+      })) : [];
+      return { property: track.property, keyframes };
+    }) : [];
+
+    return {
+      id: String(layer.id || "layer-" + index).slice(0, 80),
+      name: String(layer.name || "Layer " + (index + 1)).slice(0, 80),
+      role: layer.role!,
+      visible: layer.visible !== false,
+      locked: Boolean(layer.locked),
+      opacity: Math.max(0, Math.min(1, Number(layer.opacity ?? 1))),
+      x: Math.max(-100, Math.min(100, Number(layer.x) || 0)),
+      y: Math.max(-100, Math.min(100, Number(layer.y) || 0)),
+      scale: Math.max(0.1, Math.min(5, Number(layer.scale) || 1)),
+      rotation: Math.max(-360, Math.min(360, Number(layer.rotation) || 0)),
+      startAt: Math.max(0, Math.min(durationSeconds, Number(layer.startAt) || 0)),
+      endAt: Math.max(0, Math.min(durationSeconds, Number(layer.endAt) || durationSeconds)),
+      content: String(layer.content || "").slice(0, 500),
+      color: /^#[0-9a-f]{3,8}$/i.test(String(layer.color || "")) ? String(layer.color) : "#ffffff",
+      beatPulse: Boolean(layer.beatPulse),
+      tracks
+    };
+  });
+}
+
+export async function createProjectBlob(
+  config: SceneConfig,
+  backgroundFile: File | null,
+  layers: MotionLayer[] = DEFAULT_LAYERS,
+  bpm = DEFAULT_BPM,
+  beatSync = false
+): Promise<{ blob: Blob; mediaIncluded: boolean }> {
   const project: SerializedProject = {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
-    config
+    config,
+    layers,
+    bpm: Math.max(40, Math.min(220, Math.round(bpm))),
+    beatSync
   };
   let mediaIncluded = false;
 
@@ -106,7 +163,7 @@ export async function readProjectFile(file: File): Promise<LoadedProject> {
     throw new Error("Fișierul nu conține un proiect JSON valid.");
   }
 
-  if (!parsed || parsed.format !== PROJECT_FORMAT || parsed.version !== PROJECT_VERSION || !parsed.config) {
+  if (!parsed || parsed.format !== PROJECT_FORMAT || ![1, PROJECT_VERSION].includes(parsed.version) || !parsed.config) {
     throw new Error("Format de proiect Studio necunoscut sau incompatibil.");
   }
 
@@ -119,8 +176,12 @@ export async function readProjectFile(file: File): Promise<LoadedProject> {
     });
   }
 
+  const config = normalizeConfig(parsed.config);
   return {
-    config: normalizeConfig(parsed.config),
+    config,
+    layers: normalizeLayers(parsed.layers, config.durationSeconds),
+    bpm: Math.max(40, Math.min(220, Math.round(Number(parsed.bpm) || DEFAULT_BPM))),
+    beatSync: Boolean(parsed.beatSync),
     backgroundFile,
     mediaWasIncluded: Boolean(backgroundFile)
   };

@@ -1,6 +1,6 @@
 # STUDIO — Church Motion Studio
 
-A free, local-first motion graphics workspace for church screens, worship backgrounds and livestream graphics.
+A free, local-first motion graphics editor for church screens, worship backgrounds and livestream graphics.
 
 **The first version is deliberately subscription-free.** It does not call paid video-generation APIs, upload media to a backend, or require an account. Motion is drawn locally with Canvas 2D and exported using the browser's MediaRecorder API.
 
@@ -11,7 +11,11 @@ A free, local-first motion graphics workspace for church screens, worship backgr
 - **Three procedural motion presets:** Ambient, Waves and Particles.
 - **Stage safe-area guides** visible in preview but excluded from exports.
 - **Still-frame PNG export** at the selected output dimensions.
-- **Portable project JSON:** save and reopen the scene settings, with media embedded when the file is 25 MB or smaller.
+- **Portable project JSON:** save and reopen the scene settings, layers, keyframes, tempo and media (embedded when the file is 25 MB or smaller).
+- **Layer stack:** show/hide and reorder background, atmosphere, eyebrow, headline, subtitle, accent and custom text layers.
+- **Keyframe timeline:** animate layer position, scale, rotation and opacity with linear or ease-in-out interpolation.
+- **BPM tools:** estimate tempo locally from an imported audio track, set BPM manually and synchronize selected layer pulses to the beat.
+- **Worship presets:** Stillness, Glory, Ocean and Celebration starting points.
 
 - **Five scene types:** service countdown, worship visual, sermon title, speaker lower third and scripture slide.
 - **Four visual themes:** Aurora, Ember, Ocean and Monochrome.
@@ -23,6 +27,16 @@ A free, local-first motion graphics workspace for church screens, worship backgr
 - **No account, paid API, analytics or media upload.**
 
 This is a deterministic motion-graphics renderer, not a text-to-video model. It gives the church a reusable base for clean, editable, accurate graphics without recurring AI credits.
+
+## Layers, keyframes and music tempo
+
+- Select a layer in the **Layers & keyframes** panel to edit it. Layer visibility and stack order affect the composition.
+- Add a custom text layer for additional screen copy. Its content, transform, opacity and active time range can be edited.
+- Move the playhead, choose a property (opacity, X/Y position, scale or rotation), then add a keyframe. Move the playhead and change the property again to create another keyframe. When a track exists, its sliders add or update a keyframe at the current playhead.
+- Keyframe interpolation supports linear and ease-in-out curves. The default headline and eyebrow layers include simple entrance animation.
+- Import the audio track, use **Detect BPM from audio**, and enable **Synchronize motion to beat**. Tempo detection runs locally on the decoded audio; it is an estimate, so check the BPM against the song. You can also enter BPM manually.
+- Worship presets supply visual starting points and suggested tempos. They do not automatically identify the song or align every musical transition.
+- The beat grid and playhead are editor guides; they are not rendered into the exported video.
 
 ## Requirements
 
@@ -83,7 +97,7 @@ src/
     utils.ts           Time and output-dimension helpers
     utils.test.ts      Unit tests
     project.ts         Portable JSON project import/export
-    project.test.ts    Project serialization tests
+    project.test.ts    Project serialization tests\n    layers.ts          Layer renderer, timeline and keyframe interpolation\n    layers.test.ts     Keyframe and beat-pulse tests\n    audio.ts           Local BPM estimation\n    audio.test.ts      BPM estimation tests
   types.ts             Scene configuration types
   styles.css           Studio interface
 scripts/
