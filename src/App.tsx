@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   Plus,
+  Copy,
   Trash2,
   KeyRound,
   Activity,
@@ -38,7 +39,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { DEFAULT_CONFIG, DEFAULT_LAYERS, DEFAULT_BPM } from "./types";
-import type { AnimatedProperty, AspectRatio, MotionLayer, OutputQuality, SceneConfig, SceneType } from "./types";
+import type { AnimatedProperty, AspectRatio, MotionLayer, OutputQuality, SceneConfig, SceneType, StudioScene } from "./types";
 import { THEMES } from "./engine/themes";
 import type { BackgroundMedia } from "./engine/render";
 import { drawLayeredScene, getLayerTransform, WORSHIP_PRESETS } from "./engine/layers";
@@ -61,47 +62,101 @@ const aspectOptions: { value: AspectRatio; label: string; icon: LucideIcon }[] =
   { value: "1:1", label: "Square", icon: Square }
 ];
 
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "0.5.0";
+
+function cloneLayers(source: MotionLayer[]): MotionLayer[] {
+  return source.map((layer) => ({
+    ...layer,
+    tracks: layer.tracks.map((track) => ({
+      ...track,
+      keyframes: track.keyframes.map((frame) => ({ ...frame }))
+    }))
+  }));
+}
+
+function readStoredWorkspace(): { scenes: StudioScene[]; activeSceneId: string } {
+  const defaultScene: StudioScene = {
+    id: "scene-main",
+    name: "Main scene",
+    config: DEFAULT_CONFIG,
+    layers: cloneLayers(DEFAULT_LAYERS),
+    bpm: DEFAULT_BPM,
+    beatSync: false
+  };
+  if (typeof window === "undefined") return { scenes: [defaultScene], activeSceneId: defaultScene.id };
+
+  try {
+    const saved = window.localStorage.getItem("studio-project-v1");
+    if (!saved) return { scenes: [defaultScene], activeSceneId: defaultScene.id };
+    const parsed = JSON.parse(saved) as {
+      config?: Partial<SceneConfig>;
+      layers?: MotionLayer[];
+      bpm?: number;
+      beatSync?: boolean;
+      scenes?: unknown[];
+      activeSceneId?: string;
+    } & Partial<SceneConfig>;
+
+    if (Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
+      const usedIds = new Set<string>();
+      const scenes = parsed.scenes.slice(0, 32).map((value, index): StudioScene => {
+        const candidate = value && typeof value === "object" ? value as Partial<StudioScene> : {};
+        let id = typeof candidate.id === "string" && candidate.id.trim() ? candidate.id.slice(0, 80) : "scene-" + (index + 1);
+        while (usedIds.has(id)) id = "scene-" + (index + 1) + "-" + (usedIds.size + 1);
+        usedIds.add(id);
+        const config = { ...DEFAULT_CONFIG, ...(candidate.config ?? {}) };
+        return {
+          id,
+          name: typeof candidate.name === "string" && candidate.name.trim() ? candidate.name.slice(0, 60) : "Scene " + (index + 1),
+          config,
+          layers: Array.isArray(candidate.layers) && candidate.layers.length ? candidate.layers : cloneLayers(DEFAULT_LAYERS),
+          bpm: Math.min(220, Math.max(40, Number(candidate.bpm) || DEFAULT_BPM)),
+          beatSync: candidate.beatSync === true
+        };
+      });
+      const activeSceneId = scenes.some((scene) => scene.id === parsed.activeSceneId) ? parsed.activeSceneId as string : scenes[0].id;
+      return { scenes, activeSceneId };
+    }
+
+    const config = { ...DEFAULT_CONFIG, ...(parsed.config ?? parsed) };
+    const layers = Array.isArray(parsed.layers) && parsed.layers.length ? parsed.layers : cloneLayers(DEFAULT_LAYERS);
+    const bpm = Math.min(220, Math.max(40, Number(parsed.bpm) || DEFAULT_BPM));
+    const legacyScene: StudioScene = {
+      id: "scene-main",
+      name: typeof config.title === "string" && config.title.trim() ? config.title.slice(0, 60) : "Main scene",
+      config,
+      layers,
+      bpm,
+      beatSync: parsed.beatSync === true
+    };
+    return { scenes: [legacyScene], activeSceneId: legacyScene.id };
+  } catch {
+    return { scenes: [defaultScene], activeSceneId: defaultScene.id };
+  }
+}
+
+function createSceneId(scenes: StudioScene[]): string {
+  const stamp = Date.now().toString(36);
+  let suffix = 1;
+  let id = "scene-" + stamp;
+  while (scenes.some((scene) => scene.id === id)) {
+    suffix += 1;
+    id = "scene-" + stamp + "-" + suffix;
+  }
+  return id;
+}
 
 function App() {
-  const [config, setConfig] = useState<SceneConfig>(() => {
-    try {
-      const saved = window.localStorage.getItem("studio-project-v1");
-      if (saved) {
-        const parsed = JSON.parse(saved) as { config?: Partial<SceneConfig> } & Partial<SceneConfig>;
-        return { ...DEFAULT_CONFIG, ...(parsed.config ?? parsed) };
-      }
-    } catch {
-      // Ignore unavailable or malformed local project data.
-    }
-    return DEFAULT_CONFIG;
-  });
-  const [layers, setLayers] = useState<MotionLayer[]>(() => {
-    try {
-      const saved = window.localStorage.getItem("studio-project-v1");
-      if (saved) {
-        const parsed = JSON.parse(saved) as { layers?: MotionLayer[] };
-        if (Array.isArray(parsed.layers) && parsed.layers.length) return parsed.layers;
-      }
-    } catch {
-      // Fall back to the default composition.
-    }
-    return DEFAULT_LAYERS.map((layer) => ({ ...layer }));
-  });
+  const [initialWorkspace] = useState(() => readStoredWorkspace());
+  const [sceneCollection, setSceneCollection] = useState<StudioScene[]>(initialWorkspace.scenes);
+  const [activeSceneId, setActiveSceneId] = useState(initialWorkspace.activeSceneId);
+  const initialScene = initialWorkspace.scenes.find((scene) => scene.id === initialWorkspace.activeSceneId) ?? initialWorkspace.scenes[0];
+  const [config, setConfig] = useState<SceneConfig>(initialScene.config);
+  const [layers, setLayers] = useState<MotionLayer[]>(initialScene.layers);
   const [selectedLayerId, setSelectedLayerId] = useState("layer-headline");
   const [keyframeProperty, setKeyframeProperty] = useState<AnimatedProperty>("opacity");
-  const [bpm, setBpm] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem("studio-project-v1");
-      return saved ? Math.min(220, Math.max(40, Number((JSON.parse(saved) as { bpm?: number }).bpm) || DEFAULT_BPM)) : DEFAULT_BPM;
-    } catch { return DEFAULT_BPM; }
-  });
-  const [beatSync, setBeatSync] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem("studio-project-v1");
-      return saved ? Boolean((JSON.parse(saved) as { beatSync?: boolean }).beatSync) : false;
-    } catch { return false; }
-  });
+  const [bpm, setBpm] = useState(initialScene.bpm);
+  const [beatSync, setBeatSync] = useState(initialScene.beatSync);
   const [analyzingBpm, setAnalyzingBpm] = useState(false);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -110,6 +165,7 @@ function App() {
   const [backgroundName, setBackgroundName] = useState("");
   const backgroundMediaRef = useRef<BackgroundMedia | null>(null);
   const backgroundObjectUrlRef = useRef<string | null>(null);
+  const backgroundFilesBySceneRef = useRef<Record<string, File | null>>({});
   const backgroundLoadTokenRef = useRef(0);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -136,11 +192,23 @@ function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem("studio-project-v1", JSON.stringify({ config, layers, bpm, beatSync }));
+      const active = sceneCollection.find((scene) => scene.id === activeSceneId);
+      const persistedScenes = sceneCollection.map((scene) => scene.id === activeSceneId
+        ? { ...scene, config, layers, bpm, beatSync }
+        : scene);
+      window.localStorage.setItem("studio-project-v1", JSON.stringify({
+        config,
+        layers,
+        bpm,
+        beatSync,
+        scenes: persistedScenes,
+        activeSceneId
+      }));
+      void active;
     } catch {
       setNotice("Browserul nu a putut salva automat setările locale.");
     }
-  }, [config, layers, bpm, beatSync]);
+  }, [config, layers, bpm, beatSync, sceneCollection, activeSceneId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -265,7 +333,9 @@ function App() {
     setNotice(file ? "Piesa a fost adăugată local. Va fi inclusă în următorul export." : "Piesa audio a fost eliminată.");
   };
 
-  const clearBackgroundMedia = () => {
+  const clearBackgroundMedia = (sceneId = activeSceneId, forceCurrent = false) => {
+    delete backgroundFilesBySceneRef.current[sceneId];
+    if (!forceCurrent && sceneId !== activeSceneId) return;
     backgroundLoadTokenRef.current += 1;
     if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
     if (backgroundObjectUrlRef.current) URL.revokeObjectURL(backgroundObjectUrlRef.current);
@@ -276,7 +346,7 @@ function App() {
     setNotice("Fundalul media a fost eliminat.");
   };
 
-  const onBackgroundSelected = async (file?: File) => {
+  const onBackgroundSelected = async (file?: File, sceneId = activeSceneId) => {
     if (!file) return;
     if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
       setNotice("Alege o imagine sau un videoclip.");
@@ -287,6 +357,7 @@ function App() {
       return;
     }
 
+    backgroundFilesBySceneRef.current[sceneId] = file;
     const loadToken = ++backgroundLoadTokenRef.current;
     if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
     if (backgroundObjectUrlRef.current) URL.revokeObjectURL(backgroundObjectUrlRef.current);
@@ -345,6 +416,115 @@ function App() {
     video.load();
   };
 
+  const snapshotCurrentScene = (): StudioScene => ({
+    id: activeSceneId,
+    name: sceneCollection.find((scene) => scene.id === activeSceneId)?.name ?? "Scene",
+    config,
+    layers,
+    bpm,
+    beatSync
+  });
+
+  const applySceneSnapshot = (scene: StudioScene, nextCollection: StudioScene[]) => {
+    setSceneCollection(nextCollection);
+    setActiveSceneId(scene.id);
+    setConfig(scene.config);
+    setLayers(scene.layers);
+    setBpm(scene.bpm);
+    setBeatSync(scene.beatSync);
+    setSelectedLayerId(scene.layers.find((layer) => layer.role === "headline")?.id ?? scene.layers[0]?.id ?? "");
+    setPlayhead(0);
+    playheadRef.current = 0;
+    playingRef.current = false;
+    setPlaying(false);
+    const background = backgroundFilesBySceneRef.current[scene.id];
+    if (background) void onBackgroundSelected(background, scene.id);
+    else clearBackgroundMedia(scene.id, true);
+    setNotice("Scena „" + scene.name + "” a fost activată.");
+  };
+
+  const activateScene = (sceneId: string) => {
+    if (sceneId === activeSceneId) return;
+    const current = snapshotCurrentScene();
+    const nextCollection = sceneCollection.map((scene) => scene.id === activeSceneId ? current : scene);
+    const target = nextCollection.find((scene) => scene.id === sceneId);
+    if (target) applySceneSnapshot(target, nextCollection);
+  };
+
+  const addScene = () => {
+    if (sceneCollection.length >= 32) {
+      setNotice("Un rundown poate conține maximum 32 de scene.");
+      return;
+    }
+    const current = snapshotCurrentScene();
+    const nextCollection = sceneCollection.map((scene) => scene.id === activeSceneId ? current : scene);
+    const scene: StudioScene = {
+      id: createSceneId(nextCollection),
+      name: "Scena nouă " + (nextCollection.length + 1),
+      config: { ...DEFAULT_CONFIG },
+      layers: cloneLayers(DEFAULT_LAYERS),
+      bpm: DEFAULT_BPM,
+      beatSync: false
+    };
+    applySceneSnapshot(scene, [...nextCollection, scene]);
+  };
+
+  const duplicateScene = () => {
+    if (sceneCollection.length >= 32) {
+      setNotice("Un rundown poate conține maximum 32 de scene.");
+      return;
+    }
+    const current = snapshotCurrentScene();
+    const nextCollection = sceneCollection.map((scene) => scene.id === activeSceneId ? current : scene);
+    const duplicate: StudioScene = {
+      ...current,
+      id: createSceneId(nextCollection),
+      name: (current.name + " — copie").slice(0, 60),
+      layers: cloneLayers(current.layers)
+    };
+    const background = backgroundFilesBySceneRef.current[activeSceneId];
+    if (background) backgroundFilesBySceneRef.current[duplicate.id] = background;
+    applySceneSnapshot(duplicate, [...nextCollection, duplicate]);
+  };
+
+  const deleteScene = () => {
+    if (sceneCollection.length <= 1) {
+      setNotice("Păstrează cel puțin o scenă în rundown.");
+      return;
+    }
+    const current = snapshotCurrentScene();
+    const nextCollection = sceneCollection.map((scene) => scene.id === activeSceneId ? current : scene);
+    const activeIndex = nextCollection.findIndex((scene) => scene.id === activeSceneId);
+    const remaining = nextCollection.filter((scene) => scene.id !== activeSceneId);
+    delete backgroundFilesBySceneRef.current[activeSceneId];
+    const target = remaining[Math.min(activeIndex, remaining.length - 1)];
+    applySceneSnapshot(target, remaining);
+  };
+
+  const moveScene = (sceneId: string, direction: -1 | 1) => {
+    const current = snapshotCurrentScene();
+    const nextCollection = sceneCollection.map((scene) => scene.id === activeSceneId ? current : scene);
+    const index = nextCollection.findIndex((scene) => scene.id === sceneId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= nextCollection.length) return;
+    [nextCollection[index], nextCollection[target]] = [nextCollection[target], nextCollection[index]];
+    setSceneCollection(nextCollection);
+  };
+
+  const renameScene = (sceneId: string, name: string) => {
+    setSceneCollection((current) => current.map((scene) => scene.id === sceneId
+      ? { ...scene, name: name.slice(0, 60) }
+      : scene));
+  };
+
+  const getProjectScenes = () => {
+    const current = snapshotCurrentScene();
+    return sceneCollection.map((scene) => {
+      const snapshot = scene.id === activeSceneId ? current : scene;
+      return { ...snapshot, backgroundFile: backgroundFilesBySceneRef.current[scene.id] ?? null };
+    });
+  };
+
   const handleExportPng = async () => {
     playingRef.current = false;
     setPlaying(false);
@@ -360,12 +540,13 @@ function App() {
 
   const handleSaveProject = async () => {
     try {
-      const result = await createProjectBlob(config, backgroundFile, layers, bpm, beatSync);
+      const scenes = getProjectScenes();
+      const result = await createProjectBlob(config, backgroundFile, layers, bpm, beatSync, scenes, activeSceneId);
       downloadExport(result.blob, "studio.json", config.title);
-      if (backgroundFile && !result.mediaIncluded) {
-        setNotice("Proiectul a fost salvat, dar fundalul nu a fost inclus deoarece depășește 25 MB. Păstrează fișierul media separat.");
+      if (result.mediaOmittedCount > 0) {
+        setNotice("Proiect salvat cu " + scenes.length + " scene. " + result.mediaOmittedCount + " fundal(uri) nu au fost încorporate din cauza limitei totale de 25 MB; păstrează fișierele originale.");
       } else {
-        setNotice("Proiect JSON salvat local, cu setările și fundalul disponibile.");
+        setNotice("Rundown salvat: " + scenes.length + " scene, cu setările și fundalurile disponibile.");
       }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Salvarea proiectului a eșuat.");
@@ -376,19 +557,25 @@ function App() {
     if (!file) return;
     try {
       const loaded = await readProjectFile(file);
-      updateConfig(loaded.config);
-      setLayers(loaded.layers);
-      setSelectedLayerId(loaded.layers.find((layer) => layer.role === "headline")?.id ?? loaded.layers[0]?.id ?? "");
-      setBpm(loaded.bpm);
-      setBeatSync(loaded.beatSync);
-      if (loaded.backgroundFile) {
-        await onBackgroundSelected(loaded.backgroundFile);
-        setNotice("Proiect încărcat împreună cu fundalul media.");
+      const active = loaded.scenes.find((scene) => scene.id === loaded.activeSceneId) ?? loaded.scenes[0];
+      const nextFiles: Record<string, File | null> = {};
+      for (const scene of loaded.scenes) nextFiles[scene.id] = scene.backgroundFile;
+      backgroundFilesBySceneRef.current = nextFiles;
+      setSceneCollection(loaded.scenes.map(({ backgroundFile: _backgroundFile, ...scene }) => scene));
+      setActiveSceneId(active.id);
+      setConfig(active.config);
+      setLayers(active.layers);
+      setSelectedLayerId(active.layers.find((layer) => layer.role === "headline")?.id ?? active.layers[0]?.id ?? "");
+      setBpm(active.bpm);
+      setBeatSync(active.beatSync);
+      setAudioFile(null);
+      if (active.backgroundFile) {
+        await onBackgroundSelected(active.backgroundFile, active.id);
       } else {
-        clearBackgroundMedia();
-        setNotice("Proiect încărcat. Nu conține un fundal media încorporat.");
+        clearBackgroundMedia(active.id, true);
       }
       resetPlayback();
+      setNotice("Rundown încărcat: " + loaded.scenes.length + " scene.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Fișierul de proiect nu a putut fi încărcat.");
     }
@@ -535,6 +722,8 @@ function App() {
     setNotice("Preset " + preset.name + " aplicat. Ajustează BPM-ul după piesă.");
   };
 
+  const activeScene = sceneCollection.find((scene) => scene.id === activeSceneId) ?? sceneCollection[0];
+  const activeSceneIndex = sceneCollection.findIndex((scene) => scene.id === activeSceneId);
   const ratioClass = config.aspectRatio === "9:16" ? "portrait" : config.aspectRatio === "1:1" ? "square" : "landscape";
   const progress = (playhead / Math.max(1, config.durationSeconds)) * 100;
 
@@ -581,13 +770,47 @@ function App() {
           <div className="project-card">
             <div className="project-icon"><WandSparkles size={17} /></div>
             <div className="project-info">
-              <strong>Untitled project</strong>
-              <span>Local session</span>
+              <strong>{activeScene?.name ?? "Service rundown"}</strong>
+              <span>{sceneCollection.length} scene{sceneCollection.length === 1 ? "" : "s"} · local session</span>
             </div>
             <span className="saved-pill"><span /> Ready</span>
           </div>
 
-          <div className="section-heading">CREATE SCENE <span>01</span></div>
+          <div className="section-heading">SERVICE RUNDOWN <span>{sceneCollection.length}/32</span></div>
+          <div className="scene-tools">
+            <button title="Adaugă scenă" onClick={addScene} disabled={sceneCollection.length >= 32}><Plus size={13} /> Add</button>
+            <button title="Duplică scena activă" onClick={duplicateScene} disabled={sceneCollection.length >= 32}><Copy size={13} /> Copy</button>
+            <button title="Șterge scena activă" onClick={deleteScene} disabled={sceneCollection.length <= 1}><Trash2 size={13} /> Delete</button>
+          </div>
+          <div className="scene-collection-list" aria-label="Ordinea scenelor">
+            {sceneCollection.map((scene, index) => (
+              <div className={"scene-collection-row " + (scene.id === activeSceneId ? "selected" : "")} key={scene.id}>
+                <button className="scene-collection-select" onClick={() => activateScene(scene.id)}>
+                  <span className="scene-collection-index">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="scene-collection-copy">
+                    <strong>{scene.name}</strong>
+                    <small>{sceneOptions.find((option) => option.type === scene.config.type)?.label} · {formatTime(scene.config.durationSeconds)}</small>
+                  </span>
+                </button>
+                <span className="scene-collection-order">
+                  <button title="Mută scena în sus" disabled={index === 0} onClick={() => moveScene(scene.id, -1)}><ArrowUp size={11} /></button>
+                  <button title="Mută scena în jos" disabled={index === sceneCollection.length - 1} onClick={() => moveScene(scene.id, 1)}><ArrowDown size={11} /></button>
+                </span>
+              </div>
+            ))}
+          </div>
+          {activeScene && (
+            <input
+              className="scene-name-input"
+              aria-label="Numele scenei active"
+              value={activeScene.name}
+              maxLength={60}
+              onChange={(event) => renameScene(activeScene.id, event.target.value)}
+              placeholder="Numele scenei"
+            />
+          )}
+
+          <div className="section-heading scene-type-heading">SCENE TYPE <span>{String(activeSceneIndex + 1).padStart(2, "0")}</span></div>
           <nav className="scene-nav" aria-label="Tipuri de scene">
             {sceneOptions.map((option) => {
               const Icon = option.icon;
@@ -620,7 +843,7 @@ function App() {
         <section className="workspace">
           <div className="workspace-header">
             <div>
-              <div className="breadcrumb">PROJECT <span>/</span> {sceneOptions.find((item) => item.type === config.type)?.label.toUpperCase()}</div>
+              <div className="breadcrumb">SCENE {String(activeSceneIndex + 1).padStart(2, "0")} <span>/</span> {sceneOptions.find((item) => item.type === config.type)?.label.toUpperCase()}</div>
               <h1>{config.type === "countdown" ? "Service countdown" : config.type === "worship" ? "Worship visuals" : config.type === "sermon" ? "Sermon title" : config.type === "scripture" ? "Scripture slide" : "Speaker lower third"}</h1>
               <p>Construiește scena, previzualizează și exportă local.</p>
             </div>
