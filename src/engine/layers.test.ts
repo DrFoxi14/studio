@@ -19,7 +19,7 @@ describe("keyframe interpolation", () => {
   });
 
   it("uses the layer base value when a property has no track", () => {
-    const layer = { ...DEFAULT_LAYERS[2], x: 12, opacity: 0.4 };
+    const layer = { ...DEFAULT_LAYERS[1], x: 12, opacity: 0.4 };
     expect(getLayerTransform(layer, 3, 90, false).x).toBe(12);
     expect(getLayerTransform(layer, 3, 90, false).opacity).toBe(0.4);
   });
