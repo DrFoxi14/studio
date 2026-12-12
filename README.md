@@ -74,6 +74,7 @@ npm run preview
 ## Export notes
 
 - Export is recorded in **real time**. A five-minute countdown therefore takes approximately five minutes to export. The browser records the actual animated canvas; it is not an accelerated offline renderer.
+- The full rundown export uses hard cuts between scenes; each scene keeps its own theme, layers, BPM and local background. All scenes must share the same aspect ratio, resolution and FPS. The optional audio track runs continuously from the beginning of the rundown, and total duration is limited to four hours.
 - Browser support determines whether the downloaded container is MP4 or WebM. The export button reports errors from unsupported capture/recording APIs.
 - The selected frame rate and resolution are requested from the browser. Hardware encoders and browser limits can affect the actual result, especially at 4K/60 FPS. Test a short clip before a full service countdown.
 - If the browser exports WebM and the production workflow requires MP4, install FFmpeg and run:
@@ -119,7 +120,7 @@ docs/
 - Scene settings are autosaved in this browser on this device.
 - Use **Save** to download a `.studio.json` project and **Open** to restore it. Version 3 projects preserve the full scene rundown; version 1 and 2 projects migrate to a single scene.
 - Select a scene in the **Service rundown** to switch its editing state. Add, duplicate, rename, reorder and delete scenes. Keyboard shortcuts: **Space** plays/pauses, **Esc** stops, **⌘/Ctrl+S** saves, **⌘/Ctrl+O** opens and **⌘/Ctrl+E** exports the selected scene.
-- Video/PNG export currently exports the selected scene, not the entire rundown.
+- **Export rundown** renders the ordered scenes into one continuous video with hard cuts and one optional continuous audio track. **Export active scene** and PNG remain available for the selected scene.
 - Background media is embedded in the project JSON up to a **combined 25 MB raw-file budget across the whole rundown**. Larger files or files beyond that shared budget are not embedded; keep the originals beside the project.
 - Imported image/video files stay on the device. Background video audio is muted; use the separate audio track if you need soundtrack audio in the export.
 - The 150 MB media-import limit is intended to keep browser memory use manageable. Browser codecs still determine which video files can be previewed.

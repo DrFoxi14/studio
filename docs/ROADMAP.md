@@ -51,7 +51,7 @@
 - [x] Add, duplicate, rename, reorder and delete scenes
 - [x] Version 3 project format with v1/v2 migration and per-scene media embedding
 - [x] Per-scene settings, layer stacks, BPM and beat-sync state
-- [ ] Export the full rundown as one continuous video
+- [x] Export the full rundown as one continuous video with hard cuts and one continuous optional audio track
 - [ ] Song setlists and reusable scene collections
 - [ ] Scripture templates with editable reference and body
 - [ ] Lower-third variants for speakers, guests and announcements

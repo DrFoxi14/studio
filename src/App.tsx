@@ -44,7 +44,7 @@ import { THEMES } from "./engine/themes";
 import type { BackgroundMedia } from "./engine/render";
 import { drawLayeredScene, getLayerTransform, WORSHIP_PRESETS } from "./engine/layers";
 import { estimateBpmFromAudio } from "./engine/audio";
-import { downloadExport, exportScene, exportStill } from "./engine/export";
+import { downloadExport, exportRundown, exportScene, exportStill } from "./engine/export";
 import { createProjectBlob, readProjectFile } from "./engine/project";
 import { getPreviewDimensions, formatTime } from "./engine/utils";
 
@@ -62,7 +62,7 @@ const aspectOptions: { value: AspectRatio; label: string; icon: LucideIcon }[] =
   { value: "1:1", label: "Square", icon: Square }
 ];
 
-const APP_VERSION = "0.5.0";
+const APP_VERSION = "0.6.0";
 
 function cloneLayers(source: MotionLayer[]): MotionLayer[] {
   return source.map((layer) => ({
@@ -323,6 +323,32 @@ function App() {
       setNotice("Export terminat: " + result.extension.toUpperCase() + ". Fișierul a fost descărcat.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Exportul a eșuat.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportRundown = async () => {
+    if (exporting) return;
+    const scenes = getProjectScenes();
+    playingRef.current = false;
+    setPlaying(false);
+    if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
+    setExporting(true);
+    setExportProgress(0);
+    setNotice("Pregătesc rundown-ul și fundalurile locale…");
+
+    try {
+      const result = await exportRundown({
+        scenes,
+        audioFile,
+        onProgress: (progress) => setExportProgress(progress),
+        onSceneChange: (index, total, name) => setNotice("Se exportă scena " + (index + 1) + "/" + total + ": " + name)
+      });
+      downloadExport(result.blob, result.extension, "service-rundown");
+      setNotice("Rundown exportat: " + scenes.length + " scene într-un singur fișier " + result.extension.toUpperCase() + ".");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Exportul rundown-ului a eșuat.");
     } finally {
       setExporting(false);
     }
@@ -744,7 +770,7 @@ function App() {
         projectInputRef.current?.click();
       } else if (modifier && key === "e") {
         event.preventDefault();
-        void handleExport();
+        void handleExportRundown();
       } else if (!modifier && event.code === "Space" && !exporting) {
         event.preventDefault();
         togglePlayback();
@@ -782,9 +808,9 @@ function App() {
           <button className="top-reset" onClick={handleExportPng} title="Exportă cadrul curent ca PNG">
             <FileImage size={15} /> PNG
           </button>
-          <button className="export-button" onClick={handleExport} disabled={exporting} title="Exportă scena activă (⌘/Ctrl+E)">
+          <button className="export-button" onClick={handleExportRundown} disabled={exporting} title="Exportă întregul rundown (⌘/Ctrl+E)">
             {exporting ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />}
-            {exporting ? "Export..." : "Export video"}
+            {exporting ? "Export..." : "Export rundown"}
           </button>
           <input
             ref={projectInputRef}
@@ -1253,7 +1279,7 @@ function App() {
           <div className="inspector-bottom">
             <button className="export-full-button" onClick={handleExport} disabled={exporting}>
               {exporting ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
-              {exporting ? "Rendering..." : "Export scene"}
+              {exporting ? "Rendering..." : "Export active scene"}
             </button>
             <p><Image size={12} /> Export WebM or MP4, depending on browser support.</p>
           </div>
