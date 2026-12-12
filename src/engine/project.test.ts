@@ -112,4 +112,18 @@ describe("Studio project files", () => {
       .rejects.toThrow("linkurile externe nu sunt acceptate");
   });
 
+
+  it("adds a missing background layer without creating duplicate IDs", async () => {
+    const noBackground = {
+      format: "studio-motion-project",
+      version: 2,
+      config: DEFAULT_CONFIG,
+      layers: [{ ...DEFAULT_LAYERS[1], id: "layer-background", role: "custom" as const }]
+    };
+    const loaded = await readProjectFile(new File([JSON.stringify(noBackground)], "missing-background.json", { type: "application/json" }));
+    const ids = loaded.layers.map((layer) => layer.id);
+    expect(loaded.layers.some((layer) => layer.role === "background")).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
 });

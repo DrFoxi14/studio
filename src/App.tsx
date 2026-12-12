@@ -305,7 +305,15 @@ function App() {
         setNotice("Imaginea de fundal este pregătită.");
       };
       image.onerror = () => {
-        if (loadToken === backgroundLoadTokenRef.current) setNotice("Imaginea nu a putut fi decodificată.");
+        if (loadToken !== backgroundLoadTokenRef.current) return;
+        backgroundMediaRef.current = null;
+        setBackgroundFile(null);
+        setBackgroundName("");
+        if (backgroundObjectUrlRef.current === objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          backgroundObjectUrlRef.current = null;
+        }
+        setNotice("Imaginea nu a putut fi decodificată.");
       };
       image.src = objectUrl;
       return;
@@ -324,7 +332,15 @@ function App() {
       if (playingRef.current) void video.play().catch(() => undefined);
     };
     video.onerror = () => {
-      if (loadToken === backgroundLoadTokenRef.current) setNotice("Videoclipul nu a putut fi decodificat de browser.");
+      if (loadToken !== backgroundLoadTokenRef.current) return;
+      backgroundMediaRef.current = null;
+      setBackgroundFile(null);
+      setBackgroundName("");
+      if (backgroundObjectUrlRef.current === objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        backgroundObjectUrlRef.current = null;
+      }
+      setNotice("Videoclipul nu a putut fi decodificat de browser.");
     };
     video.load();
   };
