@@ -1,4 +1,4 @@
-# STUDIO — Church Motion Studio
+# STUDIO 0.4.0 — Church Motion Studio
 
 A free, local-first motion graphics editor for church screens, worship backgrounds and livestream graphics.
 
@@ -16,6 +16,8 @@ A free, local-first motion graphics editor for church screens, worship backgroun
 - **Keyframe timeline:** animate layer position, scale, rotation and opacity with linear or ease-in-out interpolation.
 - **BPM tools:** estimate tempo locally from an imported audio track, set BPM manually and synchronize selected layer pulses to the beat.
 - **Worship presets:** Stillness, Glory, Ocean and Celebration starting points.
+- **Scene-aware layouts:** dedicated countdown, worship/sermon, speaker lower-third and scripture compositions.
+- **Editable layer behavior:** front-to-back layer stack, keyframe-aware transform sliders and custom text color.
 
 - **Five scene types:** service countdown, worship visual, sermon title, speaker lower third and scripture slide.
 - **Four visual themes:** Aurora, Ember, Ocean and Monochrome.
@@ -83,7 +85,7 @@ npm run preview
 
 ## Privacy and project data
 
-The application does not send project text, images or audio to a server. Scene settings are automatically saved in this browser's localStorage on this device and restored on the next visit. Audio files are used only during the current browser session and are not saved in localStorage.
+The application does not send project text, images or audio to a server. Imported project files accept only embedded local media data; external media URLs are rejected. Scene settings are automatically saved in this browser's localStorage on this device and restored on the next visit. Audio files are used only during the current browser session and are not saved in localStorage.
 
 ## Project structure
 
@@ -91,13 +93,13 @@ The application does not send project text, images or audio to a server. Scene s
 src/
   App.tsx              React editor and controls
   engine/
-    render.ts          Procedural Canvas 2D scene renderer
+    render.ts          Original Canvas 2D renderer retained for the media type
     export.ts          Browser recording and download
     themes.ts          Color palettes
     utils.ts           Time and output-dimension helpers
     utils.test.ts      Unit tests
     project.ts         Portable JSON project import/export
-    project.test.ts    Project serialization tests\n    layers.ts          Layer renderer, timeline and keyframe interpolation\n    layers.test.ts     Keyframe and beat-pulse tests\n    audio.ts           Local BPM estimation\n    audio.test.ts      BPM estimation tests
+    project.test.ts    Project serialization tests\n    layers.ts          Active layered renderer, scene layouts and keyframe interpolation\n    layers.test.ts     Keyframe and beat-pulse tests\n    audio.ts           Local BPM estimation\n    audio.test.ts      BPM estimation tests
   types.ts             Scene configuration types
   styles.css           Studio interface
 scripts/

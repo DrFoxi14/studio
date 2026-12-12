@@ -61,6 +61,8 @@ const aspectOptions: { value: AspectRatio; label: string; icon: LucideIcon }[] =
   { value: "1:1", label: "Square", icon: Square }
 ];
 
+const APP_VERSION = "0.4.0";
+
 function App() {
   const [config, setConfig] = useState<SceneConfig>(() => {
     try {
@@ -108,6 +110,7 @@ function App() {
   const [backgroundName, setBackgroundName] = useState("");
   const backgroundMediaRef = useRef<BackgroundMedia | null>(null);
   const backgroundObjectUrlRef = useRef<string | null>(null);
+  const backgroundLoadTokenRef = useRef(0);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
@@ -263,6 +266,7 @@ function App() {
   };
 
   const clearBackgroundMedia = () => {
+    backgroundLoadTokenRef.current += 1;
     if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
     if (backgroundObjectUrlRef.current) URL.revokeObjectURL(backgroundObjectUrlRef.current);
     backgroundObjectUrlRef.current = null;
@@ -283,6 +287,7 @@ function App() {
       return;
     }
 
+    const loadToken = ++backgroundLoadTokenRef.current;
     if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
     if (backgroundObjectUrlRef.current) URL.revokeObjectURL(backgroundObjectUrlRef.current);
     const objectUrl = URL.createObjectURL(file);
@@ -295,10 +300,13 @@ function App() {
     if (file.type.startsWith("image/")) {
       const image = new window.Image();
       image.onload = () => {
+        if (loadToken !== backgroundLoadTokenRef.current) return;
         backgroundMediaRef.current = image;
         setNotice("Imaginea de fundal este pregătită.");
       };
-      image.onerror = () => setNotice("Imaginea nu a putut fi decodificată.");
+      image.onerror = () => {
+        if (loadToken === backgroundLoadTokenRef.current) setNotice("Imaginea nu a putut fi decodificată.");
+      };
       image.src = objectUrl;
       return;
     }
@@ -310,11 +318,14 @@ function App() {
     video.playsInline = true;
     video.preload = "auto";
     video.onloadeddata = () => {
+      if (loadToken !== backgroundLoadTokenRef.current) return;
       backgroundMediaRef.current = video;
       setNotice("Videoclipul de fundal este pregătit. Audio-ul video este dezactivat; folosește pista audio separată.");
       if (playingRef.current) void video.play().catch(() => undefined);
     };
-    video.onerror = () => setNotice("Videoclipul nu a putut fi decodificat de browser.");
+    video.onerror = () => {
+      if (loadToken === backgroundLoadTokenRef.current) setNotice("Videoclipul nu a putut fi decodificat de browser.");
+    };
     video.load();
   };
 
@@ -370,7 +381,36 @@ function App() {
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? layers[0];
 
   const updateLayer = (id: string, patch: Partial<MotionLayer>) => {
-    setLayers((current) => current.map((layer) => layer.id === id && !layer.locked ? { ...layer, ...patch } : layer));
+    const animatedProperties: AnimatedProperty[] = ["x", "y", "scale", "opacity", "rotation"];
+    const animatedProperty = animatedProperties.find((property) => typeof patch[property] === "number");
+    setLayers((current) => current.map((layer) => {
+      if (layer.id !== id || layer.locked) return layer;
+      const next: MotionLayer = { ...layer, ...patch };
+
+      if (typeof patch.startAt === "number" && next.startAt > next.endAt) next.endAt = next.startAt;
+      if (typeof patch.endAt === "number" && next.endAt < next.startAt) next.startAt = next.endAt;
+
+      if (animatedProperty && layer.tracks.some((track) => track.property === animatedProperty)) {
+        const value = Number(patch[animatedProperty]);
+        const time = Math.max(0, Math.min(configRef.current.durationSeconds, playheadRef.current));
+        next.tracks = layer.tracks.map((track) => {
+          if (track.property !== animatedProperty) return track;
+          const existing = track.keyframes.find((frame) => Math.abs(frame.time - time) < 0.02);
+          const frame = {
+            id: existing?.id ?? "kf-" + Date.now().toString(36),
+            time,
+            value,
+            easing: existing?.easing ?? "ease-in-out" as const
+          };
+          return {
+            ...track,
+            keyframes: [...track.keyframes.filter((item) => Math.abs(item.time - time) >= 0.02), frame]
+              .sort((a, b) => a.time - b.time)
+          };
+        });
+      }
+      return next;
+    }));
   };
 
   const addCustomLayer = () => {
@@ -418,7 +458,7 @@ function App() {
 
   const addKeyframeAtPlayhead = () => {
     if (!selectedLayer || selectedLayer.locked) return;
-    const transform = getLayerTransform(selectedLayer, playheadRef.current, bpm, beatSync);
+    const transform = getLayerTransform(selectedLayer, playheadRef.current, bpm, false);
     const value = transform[keyframeProperty];
     const frame = {
       id: "kf-" + Date.now().toString(36),
@@ -553,7 +593,7 @@ function App() {
           </div>
 
           <div className="left-footer">
-            <div className="version-line"><span>STUDIO</span><span>v0.3.0</span></div>
+            <div className="version-line"><span>STUDIO</span><span>v{APP_VERSION}</span></div>
             <span className="privacy-line"><span className="privacy-dot" /> Nothing leaves this device</span>
           </div>
         </aside>
@@ -601,6 +641,7 @@ function App() {
                   const value = Number(event.target.value);
                   playingRef.current = false;
                   setPlaying(false);
+                  if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
                   playheadRef.current = value;
                   setPlayhead(value);
                 }}
@@ -620,12 +661,13 @@ function App() {
               <button className="small-action primary-small" onClick={addCustomLayer}><Plus size={13} /> Add text</button>
             </div>
             <div className="layer-list">
-              {layers.map((layer, index) => {
+              {[...layers].reverse().map((layer, displayIndex) => {
+                const index = layers.length - 1 - displayIndex;
                 const frameCount = layer.tracks.reduce((total, track) => total + track.keyframes.length, 0);
                 return (
                   <div className={"layer-row " + (selectedLayerId === layer.id ? "selected" : "")} key={layer.id}>
                     <button className="layer-select" onClick={() => setSelectedLayerId(layer.id)}>
-                      <span className="layer-order">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="layer-order">{String(displayIndex + 1).padStart(2, "0")}</span>
                       <span className="layer-name">{layer.name}</span>
                       <span className="layer-role">{layer.role}</span>
                     </button>
@@ -651,6 +693,7 @@ function App() {
                           onClick={() => {
                             playingRef.current = false;
                             setPlaying(false);
+                            if (backgroundMediaRef.current instanceof HTMLVideoElement) backgroundMediaRef.current.pause();
                             playheadRef.current = frame.time;
                             setPlayhead(frame.time);
                           }}
@@ -660,8 +703,8 @@ function App() {
                     <button className="layer-visibility" title={layer.visible ? "Hide layer" : "Show layer"} onClick={() => setLayers((current) => current.map((item) => item.id === layer.id ? { ...item, visible: !item.visible } : item))}>
                       {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
                     </button>
-                    <button className="layer-order-button" title="Move up" disabled={index === 0} onClick={() => moveLayer(layer.id, -1)}><ArrowUp size={13} /></button>
-                    <button className="layer-order-button" title="Move down" disabled={index === layers.length - 1} onClick={() => moveLayer(layer.id, 1)}><ArrowDown size={13} /></button>
+                    <button className="layer-order-button" title="Move up" disabled={displayIndex === 0} onClick={() => moveLayer(layer.id, 1)}><ArrowUp size={13} /></button>
+                    <button className="layer-order-button" title="Move down" disabled={displayIndex === layers.length - 1} onClick={() => moveLayer(layer.id, -1)}><ArrowDown size={13} /></button>
                   </div>
                 );
               })}
@@ -689,10 +732,16 @@ function App() {
                 </div>
                 <div className="keyframe-fields">
                   {selectedLayer.role === "custom" && (
-                    <label className="layer-field custom-content-field">
-                      <span>TEXT CONTENT</span>
-                      <input className="text-input" value={selectedLayer.content} maxLength={500} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { content: event.target.value })} />
-                    </label>
+                    <>
+                      <label className="layer-field custom-content-field">
+                        <span>TEXT CONTENT</span>
+                        <input className="text-input" value={selectedLayer.content} maxLength={500} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { content: event.target.value })} />
+                      </label>
+                      <label className="layer-field custom-content-field">
+                        <span>TEXT COLOR</span>
+                        <input className="text-input custom-color" type="color" value={selectedLayer.color} disabled={selectedLayer.locked} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} />
+                      </label>
+                    </>
                   )}
                   <label className="layer-field">
                     <span>POSITION X · {Math.round(selectedLayer.x)}%</span>
@@ -936,7 +985,7 @@ function App() {
       </main>
 
       <footer className="app-footer">
-        <span>STUDIO <b>0.1.0</b></span>
+        <span>STUDIO <b>{APP_VERSION}</b></span>
         <span>Built for local church production</span>
         <span><span className="footer-status" /> NO SUBSCRIPTION REQUIRED</span>
       </footer>

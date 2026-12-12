@@ -1,8 +1,8 @@
 # Roadmap
 
-## v0.1 — Local motion studio
+## v0.1 — Local motion studio (implemented)
 
-- [x] Countdown, worship, sermon title, lower third and scripture scenes
+- [x] Countdown, worship, sermon title, lower third and scripture scene types
 - [x] Four procedural visual palettes
 - [x] Canvas live preview and timeline controls
 - [x] Landscape, portrait and square compositions
@@ -11,24 +11,44 @@
 - [x] Browser MediaRecorder export
 - [x] Local image and video backgrounds
 - [x] Still PNG export
-- [x] Reusable JSON project files
 - [x] Editable typography and safe-area preview guides
 - [x] Ambient, Waves and Particles motion presets
 - [x] Pure local rendering; no paid AI API
 
 ## v0.2 — Production workflow (implemented)
 
-- [x] Automatic localStorage save/restore for scene settings\n- [ ] Project save/load as portable JSON
+- [x] Automatic localStorage save/restore for scene settings and layers
+- [x] Portable JSON project save/load with v1 migration
 - [x] Editable typography controls (font family, scale, alignment, vertical position)
-- [x] Three procedural motion presets: ambient, waves and particles
+- [x] Three procedural motion presets
 - [x] Safe-area guides for LED walls and livestream layouts (preview only)
 - [x] Background media, dimming, typography and title-position controls
 - [x] Still-frame PNG export
 
 ## v0.3 — Layered worship motion editor (implemented)
 
+- [x] Layer stack with visibility, reorder, and custom text layers
+- [x] Timeline keyframes for position, scale, rotation and opacity
+- [x] Linear and ease-in-out interpolation
+- [x] Local BPM estimation from an imported audio file
+- [x] Beat-synchronized layer pulse and beat grid
+- [x] Four worship visual starting presets
+
+## v0.4 — Stage-ready composition and reliability (implemented)
+
+- [x] Dedicated composition layouts for countdown, lower-third and scripture scenes
+- [x] Front-to-back layer stack with intuitive ordering controls
+- [x] Layer sliders update keyframes at the current playhead when a track exists
+- [x] Atmosphere visibility and timing follow the selected layer
+- [x] Safe local project import: bounded file size, schema normalization and no external media fetches
+- [x] Export cleanup for MediaRecorder, canvas streams, video and audio resources
+- [x] Background-media load race protection
+- [x] Version and documentation consistency
+
+## v0.5 — Service workflow
+
 - [ ] Song setlists and reusable scene collections
-- [x] Layer stack with visibility, reorder, and custom text layers\n- [x] Timeline keyframes for position, scale, rotation and opacity\n- [x] Linear and ease-in-out interpolation\n- [x] Local BPM estimation from an imported audio file\n- [x] Beat-synchronized layer pulse and beat grid\n- [x] Four worship visual starting presets\n- [ ] Song setlists and reusable scene collections\n- [ ] Scripture templates with editable reference and body
+- [ ] Scripture templates with editable reference and body
 - [ ] Lower-third variants for speakers, guests and announcements
 - [ ] Countdown variants (numeric, progress bar, minimal)
 - [ ] Audio-reactive preview option
@@ -41,7 +61,7 @@
 - [ ] Automated browser tests
 - [ ] Accessibility and keyboard shortcuts
 - [ ] Performance profiling on Apple Silicon and Windows production PCs
-- [ ] Versioned project format and migration tests
+- [ ] Additional project-format migration tests
 
 ## Design principles
 

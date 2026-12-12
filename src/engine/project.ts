@@ -4,6 +4,7 @@ import type { MotionLayer, SceneConfig } from "../types";
 const PROJECT_FORMAT = "studio-motion-project";
 const PROJECT_VERSION = 2;
 const MAX_EMBEDDED_MEDIA_BYTES = 25 * 1024 * 1024;
+const MAX_PROJECT_FILE_BYTES = 40 * 1024 * 1024;
 
 interface SerializedMedia {
   name: string;
@@ -29,6 +30,19 @@ export interface LoadedProject {
   beatSync: boolean;
   backgroundFile: File | null;
   mediaWasIncluded: boolean;
+}
+
+function finiteNumber(value: unknown, fallback: number): number {
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function boundedNumber(value: unknown, min: number, max: number, fallback: number): number {
+  return Math.min(max, Math.max(min, finiteNumber(value, fallback)));
+}
+
+function boundedText(value: unknown, fallback: string, maxLength: number): string {
+  return (typeof value === "string" ? value : fallback).slice(0, maxLength);
 }
 
 function readAsDataUrl(file: File): Promise<string> {
@@ -63,20 +77,25 @@ function isSceneType(value: unknown): value is SceneConfig["type"] {
 function normalizeConfig(value: Partial<SceneConfig>): SceneConfig {
   const candidate = { ...DEFAULT_CONFIG, ...value };
   if (!isSceneType(candidate.type)) throw new Error("Tipul scenei din proiect nu este recunoscut.");
-  if (!["aurora", "ember", "ocean", "mono"].includes(candidate.theme)) throw new Error("Tema din proiect nu este recunoscută.");
-  if (!["16:9", "9:16", "1:1"].includes(candidate.aspectRatio)) throw new Error("Formatul canvasului nu este recunoscut.");
-  if (!["1080p", "4k"].includes(candidate.quality)) throw new Error("Rezoluția din proiect nu este recunoscută.");
-  if (!["sans", "serif"].includes(candidate.fontFamily)) throw new Error("Fontul din proiect nu este recunoscut.");
-  if (!["left", "center", "right"].includes(candidate.titleAlign)) throw new Error("Alinierea textului din proiect nu este recunoscută.");
-  if (!["ambient", "waves", "particles"].includes(candidate.motionPreset)) throw new Error("Presetul de animație din proiect nu este recunoscut.");
-  if (![24, 30, 60].includes(candidate.fps)) throw new Error("Frame rate-ul din proiect nu este recunoscut.");
+  if (!["aurora", "ember", "ocean", "mono"].includes(String(candidate.theme))) throw new Error("Tema din proiect nu este recunoscută.");
+  if (!["16:9", "9:16", "1:1"].includes(String(candidate.aspectRatio))) throw new Error("Formatul canvasului nu este recunoscut.");
+  if (!["1080p", "4k"].includes(String(candidate.quality))) throw new Error("Rezoluția din proiect nu este recunoscută.");
+  if (!["sans", "serif"].includes(String(candidate.fontFamily))) throw new Error("Fontul din proiect nu este recunoscut.");
+  if (!["left", "center", "right"].includes(String(candidate.titleAlign))) throw new Error("Alinierea textului din proiect nu este recunoscută.");
+  if (!["ambient", "waves", "particles"].includes(String(candidate.motionPreset))) throw new Error("Presetul de animație din proiect nu este recunoscut.");
+  if (![24, 30, 60].includes(Number(candidate.fps))) throw new Error("Frame rate-ul din proiect nu este recunoscut.");
+
   return {
     ...candidate,
-    durationSeconds: Math.min(3600, Math.max(1, Number(candidate.durationSeconds) || DEFAULT_CONFIG.durationSeconds)),
-    titleScale: Math.min(1.6, Math.max(0.6, Number(candidate.titleScale) || 1)),
-    titleOffsetY: Math.min(25, Math.max(-25, Number(candidate.titleOffsetY) || 0)),
-    backgroundDim: Math.min(90, Math.max(0, Number(candidate.backgroundDim) || 0)),
-    safeAreaMargin: Math.min(15, Math.max(3, Number(candidate.safeAreaMargin) || 7))
+    title: boundedText(candidate.title, DEFAULT_CONFIG.title, 90),
+    subtitle: boundedText(candidate.subtitle, DEFAULT_CONFIG.subtitle, 120),
+    body: boundedText(candidate.body, DEFAULT_CONFIG.body, 500),
+    durationSeconds: boundedNumber(candidate.durationSeconds, 1, 3600, DEFAULT_CONFIG.durationSeconds),
+    titleScale: boundedNumber(candidate.titleScale, 0.6, 1.6, DEFAULT_CONFIG.titleScale),
+    titleOffsetY: boundedNumber(candidate.titleOffsetY, -25, 25, DEFAULT_CONFIG.titleOffsetY),
+    backgroundDim: boundedNumber(candidate.backgroundDim, 0, 90, DEFAULT_CONFIG.backgroundDim),
+    safeAreaMargin: boundedNumber(candidate.safeAreaMargin, 3, 15, DEFAULT_CONFIG.safeAreaMargin),
+    showSafeArea: candidate.showSafeArea === true
   };
 }
 
@@ -86,40 +105,97 @@ function normalizeLayers(value: unknown, durationSeconds: number): MotionLayer[]
 
   const roles = ["background", "headline", "subtitle", "eyebrow", "accent", "particles", "custom"];
   const properties = ["x", "y", "scale", "opacity", "rotation"];
-  return value.map((entry, index) => {
-    if (!entry || typeof entry !== "object") throw new Error("Un layer din proiect nu este valid.");
+  const ids = new Set<string>();
+  const normalized = value.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Un layer din proiect nu este valid.");
     const layer = entry as Partial<MotionLayer>;
     if (!roles.includes(String(layer.role))) throw new Error("Un layer are un rol necunoscut.");
-    const tracks = Array.isArray(layer.tracks) ? layer.tracks.slice(0, 5).map((track) => {
-      if (!track || !properties.includes(String(track.property))) throw new Error("Un keyframe track are o proprietate necunoscută.");
-      const keyframes = Array.isArray(track.keyframes) ? track.keyframes.slice(0, 100).map((frame) => ({
-        id: String(frame.id || "key-" + index),
-        time: Math.min(durationSeconds, Math.max(0, Number(frame.time) || 0)),
-        value: Math.max(-10000, Math.min(10000, Number(frame.value) || 0)),
-        easing: frame.easing === "ease-in-out" ? "ease-in-out" as const : "linear" as const
-      })) : [];
-      return { property: track.property, keyframes };
-    }) : [];
 
+    const id = boundedText(layer.id, "layer-" + index, 80);
+    if (!id || ids.has(id)) throw new Error("Proiectul conține ID-uri de layer lipsă sau duplicate.");
+    ids.add(id);
+
+    const tracksValue = Array.isArray(layer.tracks) ? layer.tracks.slice(0, 5) : [];
+    const seenProperties = new Set<string>();
+    const tracks = tracksValue.map((track) => {
+      if (!track || !properties.includes(String(track.property))) throw new Error("Un keyframe track are o proprietate necunoscută.");
+      if (seenProperties.has(String(track.property))) throw new Error("Un layer conține track-uri duplicate pentru aceeași proprietate.");
+      seenProperties.add(String(track.property));
+      const keyframesValue = Array.isArray(track.keyframes) ? track.keyframes : [];
+      if (keyframesValue.length > 100) throw new Error("Un track conține prea multe keyframe-uri (maximum 100).");
+
+      const ordered = keyframesValue.map((frame, frameIndex) => {
+        if (!frame || typeof frame !== "object") throw new Error("Un keyframe din proiect nu este valid.");
+        return {
+          id: boundedText(frame.id, "key-" + index + "-" + frameIndex, 80),
+          time: boundedNumber(frame.time, 0, durationSeconds, 0),
+          value: boundedNumber(frame.value, -10000, 10000, 0),
+          easing: frame.easing === "ease-in-out" ? "ease-in-out" as const : "linear" as const
+        };
+      }).sort((a, b) => a.time - b.time);
+
+      const unique: typeof ordered = [];
+      for (const frame of ordered) {
+        const previousIndex = unique.findIndex((item) => Math.abs(item.time - frame.time) < 0.001);
+        if (previousIndex >= 0) unique[previousIndex] = frame;
+        else unique.push(frame);
+      }
+      return { property: track.property, keyframes: unique };
+    });
+
+    const startAt = boundedNumber(layer.startAt, 0, durationSeconds, 0);
+    const endAt = Math.max(startAt, boundedNumber(layer.endAt, 0, durationSeconds, durationSeconds));
+    const role = layer.role!;
     return {
-      id: String(layer.id || "layer-" + index).slice(0, 80),
-      name: String(layer.name || "Layer " + (index + 1)).slice(0, 80),
-      role: layer.role!,
+      id,
+      name: boundedText(layer.name, "Layer " + (index + 1), 80),
+      role,
       visible: layer.visible !== false,
       locked: Boolean(layer.locked),
-      opacity: Math.max(0, Math.min(1, Number(layer.opacity ?? 1))),
-      x: Math.max(-100, Math.min(100, Number(layer.x) || 0)),
-      y: Math.max(-100, Math.min(100, Number(layer.y) || 0)),
-      scale: Math.max(0.1, Math.min(5, Number(layer.scale) || 1)),
-      rotation: Math.max(-360, Math.min(360, Number(layer.rotation) || 0)),
-      startAt: Math.max(0, Math.min(durationSeconds, Number(layer.startAt) || 0)),
-      endAt: Math.max(0, Math.min(durationSeconds, Number(layer.endAt) || durationSeconds)),
-      content: String(layer.content || "").slice(0, 500),
+      opacity: boundedNumber(layer.opacity, 0, 1, 1),
+      x: boundedNumber(layer.x, -100, 100, 0),
+      y: boundedNumber(layer.y, -100, 100, 0),
+      scale: boundedNumber(layer.scale, 0.1, 5, 1),
+      rotation: boundedNumber(layer.rotation, -360, 360, 0),
+      startAt,
+      endAt,
+      content: boundedText(layer.content, "", 500),
       color: /^#[0-9a-f]{3,8}$/i.test(String(layer.color || "")) ? String(layer.color) : "#ffffff",
       beatPulse: Boolean(layer.beatPulse),
       tracks
     };
   });
+
+  const backgroundCount = normalized.filter((layer) => layer.role === "background").length;
+  if (backgroundCount > 1) throw new Error("Proiectul poate conține un singur layer Background.");
+  if (backgroundCount === 0) normalized.unshift({ ...DEFAULT_LAYERS[0], endAt: durationSeconds });
+  return normalized;
+}
+
+function decodeEmbeddedMedia(media: SerializedMedia): File {
+  if (!media || typeof media !== "object" || typeof media.dataUrl !== "string") {
+    throw new Error("Datele media încorporate în proiect nu sunt valide.");
+  }
+  const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/]*={0,2})$/i.exec(media.dataUrl);
+  if (!match) throw new Error("Fundalul trebuie să fie încorporat în proiect ca data URL local; linkurile externe nu sunt acceptate.");
+  const mimeType = match[1].toLowerCase();
+  if (!mimeType.startsWith("image/") && !mimeType.startsWith("video/")) {
+    throw new Error("Tipul media încorporat trebuie să fie o imagine sau un videoclip.");
+  }
+
+  const base64 = match[2];
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const estimatedBytes = Math.floor(base64.length * 3 / 4) - padding;
+  if (estimatedBytes > MAX_EMBEDDED_MEDIA_BYTES) throw new Error("Fundalul încorporat depășește limita de 25 MB.");
+  const binary = atob(base64);
+  if (binary.length > MAX_EMBEDDED_MEDIA_BYTES) throw new Error("Fundalul încorporat depășește limita de 25 MB.");
+
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  const name = boundedText(media.name, "background-media", 255);
+  const declaredType = typeof media.type === "string" ? media.type.toLowerCase() : "";
+  const type = declaredType === mimeType ? declaredType : mimeType;
+  return new File([bytes], name || "background-media", { type });
 }
 
 export async function createProjectBlob(
@@ -135,7 +211,7 @@ export async function createProjectBlob(
     savedAt: new Date().toISOString(),
     config,
     layers,
-    bpm: Math.max(40, Math.min(220, Math.round(bpm))),
+    bpm: boundedNumber(bpm, 40, 220, DEFAULT_BPM),
     beatSync
   };
   let mediaIncluded = false;
@@ -156,6 +232,10 @@ export async function createProjectBlob(
 }
 
 export async function readProjectFile(file: File): Promise<LoadedProject> {
+  if (file.size > MAX_PROJECT_FILE_BYTES) {
+    throw new Error("Fișierul de proiect depășește limita de 40 MB.");
+  }
+
   let parsed: SerializedProject;
   try {
     parsed = JSON.parse(await file.text()) as SerializedProject;
@@ -167,21 +247,16 @@ export async function readProjectFile(file: File): Promise<LoadedProject> {
     throw new Error("Format de proiect Studio necunoscut sau incompatibil.");
   }
 
-  let backgroundFile: File | null = null;
-  if (parsed.backgroundMedia?.dataUrl) {
-    const response = await fetch(parsed.backgroundMedia.dataUrl);
-    const blob = await response.blob();
-    backgroundFile = new File([blob], parsed.backgroundMedia.name || "background-media", {
-      type: parsed.backgroundMedia.type || blob.type
-    });
-  }
-
   const config = normalizeConfig(parsed.config);
+  const layers = normalizeLayers(parsed.layers, config.durationSeconds);
+  let backgroundFile: File | null = null;
+  if (parsed.backgroundMedia) backgroundFile = decodeEmbeddedMedia(parsed.backgroundMedia);
+
   return {
     config,
-    layers: normalizeLayers(parsed.layers, config.durationSeconds),
-    bpm: Math.max(40, Math.min(220, Math.round(Number(parsed.bpm) || DEFAULT_BPM))),
-    beatSync: Boolean(parsed.beatSync),
+    layers,
+    bpm: Math.round(boundedNumber(parsed.bpm, 40, 220, DEFAULT_BPM)),
+    beatSync: parsed.beatSync === true,
     backgroundFile,
     mediaWasIncluded: Boolean(backgroundFile)
   };

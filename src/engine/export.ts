@@ -20,6 +20,7 @@ export interface ExportOptions {
 }
 
 function chooseMimeType(): string {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") return "";
   const candidates = [
     "video/webm;codecs=vp9,opus",
     "video/webm;codecs=vp8,opus",
@@ -32,25 +33,26 @@ function chooseMimeType(): string {
 function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
   if (video.readyState >= 2) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const timeout = window.setTimeout(() => reject(new Error("Videoclipul de fundal nu s-a încărcat la timp.")), 15000);
-    video.addEventListener("loadeddata", () => {
+    const cleanup = () => {
       window.clearTimeout(timeout);
-      resolve();
-    }, { once: true });
-    video.addEventListener("error", () => {
-      window.clearTimeout(timeout);
-      reject(new Error("Nu s-a putut decoda videoclipul de fundal."));
-    }, { once: true });
+      video.removeEventListener("loadeddata", onLoaded);
+      video.removeEventListener("error", onError);
+    };
+    const onLoaded = () => { cleanup(); resolve(); };
+    const onError = () => { cleanup(); reject(new Error("Nu s-a putut decoda videoclipul de fundal.")); };
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Videoclipul de fundal nu s-a încărcat la timp."));
+    }, 15000);
+    video.addEventListener("loadeddata", onLoaded);
+    video.addEventListener("error", onError);
   });
 }
 
-export async function exportScene(canvas: HTMLCanvasElement, options: ExportOptions): Promise<ExportResult> {
+export async function exportScene(_previewCanvas: HTMLCanvasElement, options: ExportOptions): Promise<ExportResult> {
   const { config, layers, bpm, beatSync, audioFile, backgroundMedia = null, onProgress } = options;
   if (typeof MediaRecorder === "undefined") {
     throw new Error("Acest browser nu oferă MediaRecorder. Încearcă Chrome sau Safari actualizat.");
-  }
-  if (typeof canvas.captureStream !== "function") {
-    throw new Error("Browserul nu poate captura canvas-ul. Încearcă un browser desktop actualizat.");
   }
 
   const mimeType = chooseMimeType();
@@ -62,88 +64,96 @@ export async function exportScene(canvas: HTMLCanvasElement, options: ExportOpti
   renderCanvas.height = dimensions.height;
   const context = renderCanvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("Nu s-a putut inițializa canvas-ul de export.");
+  if (typeof renderCanvas.captureStream !== "function") {
+    throw new Error("Browserul nu poate captura canvas-ul. Încearcă un browser desktop actualizat.");
+  }
 
   const videoBackground = backgroundMedia instanceof HTMLVideoElement ? backgroundMedia : null;
-  if (videoBackground) {
-    videoBackground.pause();
-    videoBackground.currentTime = 0;
-    await waitForVideoFrame(videoBackground);
-  }
-
-  drawLayeredScene(context, config, layers, 0, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
-  const videoStream = renderCanvas.captureStream(config.fps);
+  let videoStream: MediaStream | null = null;
+  let combinedStream: MediaStream | null = null;
   let audioContext: AudioContext | null = null;
   let audioSource: AudioBufferSourceNode | null = null;
-  let audioStream: MediaStream | null = null;
-
-  if (audioFile) {
-    audioContext = new window.AudioContext();
-    await audioContext.resume();
-    const decoded = await audioContext.decodeAudioData(await audioFile.arrayBuffer());
-    audioSource = audioContext.createBufferSource();
-    audioSource.buffer = decoded;
-    const destination = audioContext.createMediaStreamDestination();
-    audioSource.connect(destination);
-    audioStream = destination.stream;
-  }
-
-  const combinedStream = new MediaStream([
-    ...videoStream.getVideoTracks(),
-    ...(audioStream ? audioStream.getAudioTracks() : [])
-  ]);
-  const recorder = new MediaRecorder(combinedStream, {
-    mimeType,
-    videoBitsPerSecond: config.quality === "4k" ? 32_000_000 : 12_000_000,
-    audioBitsPerSecond: 192_000
-  });
-
-  const chunks: BlobPart[] = [];
-  const startedAt = performance.now();
+  let recorder: MediaRecorder | null = null;
   let animationFrame = 0;
 
-  return await new Promise<ExportResult>((resolve, reject) => {
-    const cleanup = () => {
-      cancelAnimationFrame(animationFrame);
-      videoStream.getTracks().forEach((track) => track.stop());
-      combinedStream.getTracks().forEach((track) => track.stop());
-      if (videoBackground) videoBackground.pause();
-      if (audioContext) void audioContext.close();
-    };
-    recorder.ondataavailable = (event: BlobEvent) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
-    recorder.onerror = () => {
-      cleanup();
-      reject(new Error("Înregistrarea video a eșuat. Redu rezoluția sau încearcă alt browser."));
-    };
-    recorder.onstop = () => {
-      cleanup();
-      const blob = new Blob(chunks, { type: mimeType });
-      const extension = mimeType.includes("mp4") ? "mp4" : "webm";
-      if (blob.size === 0) {
-        reject(new Error("Exportul a rezultat într-un fișier gol. Încearcă din nou."));
-        return;
-      }
-      onProgress?.(100);
-      resolve({ blob, extension, mimeType });
-    };
+  try {
+    if (videoBackground) {
+      videoBackground.pause();
+      videoBackground.currentTime = 0;
+      await waitForVideoFrame(videoBackground);
+    }
 
-    recorder.start(500);
-    if (audioSource) audioSource.start(0);
-    if (videoBackground) void videoBackground.play().catch(() => undefined);
+    drawLayeredScene(context, config, layers, 0, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
+    videoStream = renderCanvas.captureStream(config.fps);
 
-    const renderFrame = (now: number) => {
-      const elapsed = Math.min(config.durationSeconds, (now - startedAt) / 1000);
-      drawLayeredScene(context, config, layers, elapsed, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
-      onProgress?.(Math.min(99, Math.round((elapsed / config.durationSeconds) * 100)));
-      if (elapsed >= config.durationSeconds) {
-        recorder.stop();
-        return;
-      }
+    let audioStream: MediaStream | null = null;
+    if (audioFile) {
+      audioContext = new window.AudioContext();
+      await audioContext.resume();
+      const decoded = await audioContext.decodeAudioData(await audioFile.arrayBuffer());
+      audioSource = audioContext.createBufferSource();
+      audioSource.buffer = decoded;
+      const destination = audioContext.createMediaStreamDestination();
+      audioSource.connect(destination);
+      audioStream = destination.stream;
+    }
+
+    const tracks = [
+      ...videoStream.getVideoTracks(),
+      ...(audioStream ? audioStream.getAudioTracks() : [])
+    ];
+    combinedStream = new MediaStream(tracks);
+    recorder = new MediaRecorder(combinedStream, {
+      mimeType,
+      videoBitsPerSecond: config.quality === "4k" ? 32_000_000 : 12_000_000,
+      audioBitsPerSecond: 192_000
+    });
+
+    const chunks: BlobPart[] = [];
+    const startedAt = performance.now();
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      recorder!.ondataavailable = (event: BlobEvent) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder!.onerror = () => reject(new Error("Înregistrarea video a eșuat. Redu rezoluția sau încearcă alt browser."));
+      recorder!.onstop = () => {
+        const result = new Blob(chunks, { type: mimeType });
+        if (result.size === 0) reject(new Error("Exportul a rezultat într-un fișier gol. Încearcă din nou."));
+        else resolve(result);
+      };
+
+      recorder!.start(500);
+      if (audioSource) audioSource.start(0);
+      if (videoBackground) void videoBackground.play().catch(() => undefined);
+
+      const renderFrame = (now: number) => {
+        const elapsed = Math.min(config.durationSeconds, (now - startedAt) / 1000);
+        drawLayeredScene(context, config, layers, elapsed, dimensions.width, dimensions.height, backgroundMedia, bpm, beatSync, false);
+        onProgress?.(Math.min(99, Math.round((elapsed / config.durationSeconds) * 100)));
+        if (elapsed >= config.durationSeconds) {
+          if (recorder?.state === "recording") recorder.stop();
+          return;
+        }
+        animationFrame = requestAnimationFrame(renderFrame);
+      };
       animationFrame = requestAnimationFrame(renderFrame);
-    };
-    animationFrame = requestAnimationFrame(renderFrame);
-  });
+    });
+
+    onProgress?.(100);
+    const extension = mimeType.includes("mp4") ? "mp4" : "webm";
+    return { blob, extension, mimeType };
+  } finally {
+    if (animationFrame) cancelAnimationFrame(animationFrame);
+    if (recorder && recorder.state !== "inactive") {
+      try { recorder.stop(); } catch { /* The recorder may already be stopping. */ }
+    }
+    try { audioSource?.stop(); } catch { /* A completed source cannot be stopped again. */ }
+    audioSource?.disconnect();
+    videoStream?.getTracks().forEach((track) => track.stop());
+    combinedStream?.getTracks().forEach((track) => track.stop());
+    if (videoBackground) videoBackground.pause();
+    if (audioContext && audioContext.state !== "closed") await audioContext.close();
+  }
 }
 
 export async function exportStill(

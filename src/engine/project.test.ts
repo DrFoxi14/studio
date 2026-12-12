@@ -69,4 +69,47 @@ describe("Studio project files", () => {
     const invalid = new File([JSON.stringify({ format: "other", version: 1, config: {} })], "bad.json", { type: "application/json" });
     await expect(readProjectFile(invalid)).rejects.toThrow("Format de proiect Studio necunoscut");
   });
+
+  it("normalizes malformed numeric values and text fields", async () => {
+    const value = {
+      format: "studio-motion-project",
+      version: 2,
+      config: { ...DEFAULT_CONFIG, title: 42, durationSeconds: -50, titleScale: 99 },
+      layers: DEFAULT_LAYERS.map((layer) => layer.id === "layer-headline" ? { ...layer, opacity: 4, scale: 0 } : layer)
+    };
+    const loaded = await readProjectFile(new File([JSON.stringify(value)], "normalization.json", { type: "application/json" }));
+    expect(loaded.config.title).toBe(DEFAULT_CONFIG.title);
+    expect(loaded.config.durationSeconds).toBe(1);
+    expect(loaded.config.titleScale).toBe(1.6);
+    const headline = loaded.layers.find((layer) => layer.id === "layer-headline");
+    expect(headline?.opacity).toBe(1);
+    expect(headline?.scale).toBe(0.1);
+  });
+
+  it("rejects duplicate layer IDs", async () => {
+    const duplicate = {
+      format: "studio-motion-project",
+      version: 2,
+      config: DEFAULT_CONFIG,
+      layers: [DEFAULT_LAYERS[0], { ...DEFAULT_LAYERS[1], id: DEFAULT_LAYERS[0].id }]
+    };
+    await expect(readProjectFile(new File([JSON.stringify(duplicate)], "duplicate.json", { type: "application/json" })))
+      .rejects.toThrow("ID-uri de layer lipsă sau duplicate");
+  });
+
+  it("rejects external media URLs instead of fetching them", async () => {
+    const externalMedia = {
+      format: "studio-motion-project",
+      version: 2,
+      config: DEFAULT_CONFIG,
+      backgroundMedia: {
+        name: "background.png",
+        type: "image/png",
+        dataUrl: "https://example.com/background.png"
+      }
+    };
+    await expect(readProjectFile(new File([JSON.stringify(externalMedia)], "external.json", { type: "application/json" })))
+      .rejects.toThrow("linkurile externe nu sunt acceptate");
+  });
+
 });

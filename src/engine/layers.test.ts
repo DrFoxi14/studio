@@ -40,4 +40,20 @@ describe("keyframe interpolation", () => {
     expect(plain.scale).toBe(1);
     expect(synced.scale).toBeGreaterThan(1);
   });
+
+  it("uses the last value when imported keyframes share a timestamp", () => {
+    const duplicateTimes = [
+      { id: "first", time: 1, value: 10, easing: "linear" as const },
+      { id: "last", time: 1, value: 30, easing: "linear" as const },
+      { id: "end", time: 3, value: 50, easing: "linear" as const }
+    ];
+    expect(interpolateKeyframes(duplicateTimes, 1, 0)).toBe(30);
+  });
+
+  it("does not apply beat modulation for invalid tempo values", () => {
+    const layer = { ...DEFAULT_LAYERS[1], beatPulse: true };
+    expect(getLayerTransform(layer, 0.1, Number.NaN, true).scale).toBe(1);
+    expect(getLayerTransform(layer, 0.1, 0, true).scale).toBe(1);
+  });
+
 });
